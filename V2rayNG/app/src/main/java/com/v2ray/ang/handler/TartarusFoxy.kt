@@ -141,6 +141,9 @@ object TartarusFoxy {
             runCatching {
                 proc.inputStream.bufferedReader().forEachLine { line ->
                     logCore(line)
+                    // Also to logcat so TartarusDiagnostics (logcat
+                    // filter) sees fxcore lines even after process death.
+                    LogUtil.i(AppConfig.TAG, "[fxcore] ${line.take(300)}")
                     if (line.startsWith("FXCORE_READY ")) {
                         apiAddress = line.removePrefix("FXCORE_READY ").trim()
                         apiToken = runCatching {

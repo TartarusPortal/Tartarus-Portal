@@ -56,7 +56,16 @@ object TartarusDiagnostics {
         "reconnect",
         "transmit",
         "sent data",
-        "received"
+        "received",
+        // Aether/Masque + Foxy cores relay through LogUtil as
+        // "[aether] ..." / "[fxcore] ..."; without these keywords the
+        // 2026-12-12 Masque hang log showed no core lines at all.
+        "aether",
+        "fxcore",
+        "foxy",
+        "masque",
+        "gool",
+        "warp"
     )
 
     /**
@@ -91,19 +100,23 @@ object TartarusDiagnostics {
             appendLine("App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine("SoftEther state: $stateText")
             appendLine("SoftEther config: useTcp=true, maxConn=1, udpRace=off, fullDuplex=true, MTU=1300, DNS=8.8.8.8/8.8.4.4, port=443, hub=vpngate")
+            appendLine("Foxy state: ${TartarusFoxy.state.value::class.simpleName}")
             appendLine("Copy this whole text and send it to Muse.")
             appendLine("---")
         }
+        val foxyTail = TartarusFoxy.diagnostics()
+        val foxySection = if (foxyTail.isBlank()) "" else "--- fxcore log tail ---\n$foxyTail\n"
         val rawLines = try {
-            val process = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "2000"))
+            val process = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "4000"))
             BufferedReader(InputStreamReader(process.inputStream)).use { it.readLines() }
         } catch (e: Exception) {
             return header + "logcat failed: ${e.message}\n"
         }
         val kept = filterDiagnosticLines(rawLines)
         if (kept.isEmpty()) {
-            return header + "No SoftEther log lines yet — connect once, then open this again.\n"
+            return header + foxySection +
+                "No matching log lines yet — connect once, then open this again.\n"
         }
-        return header + kept.joinToString("\n") + "\n"
+        return header + foxySection + kept.joinToString("\n") + "\n"
     }
 }

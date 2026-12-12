@@ -1388,6 +1388,8 @@ private fun TartarusSettingsRow(
 @Composable
 private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
     var country by rememberSaveable { mutableStateOf<String?>(null) }
+    var transport by rememberSaveable { mutableStateOf(TartarusMasque.Transport.AUTO.name) }
+    var showDiagnostics by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -1432,8 +1434,43 @@ private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
                 )
             }
         }
-        TextButton(onClick = { onAction(MainAction.ToggleMasque(country)) }) {
+        Text(
+            text = stringResource(R.string.tartarus_masque_transport),
+            color = TartarusNavy,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TartarusMasque.Transport.entries.forEach { choice ->
+                val selected = transport == choice.name
+                Text(
+                    text = when (choice) {
+                        TartarusMasque.Transport.AUTO -> stringResource(R.string.tartarus_masque_auto)
+                        TartarusMasque.Transport.H3 -> "H3"
+                        TartarusMasque.Transport.H2 -> "H2"
+                    },
+                    color = if (selected) Color.White else TartarusNavy,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) TartarusNavy else TartarusSectionBg)
+                        .clickable { transport = choice.name }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
+        TextButton(onClick = { onAction(MainAction.ToggleMasque(country, transport)) }) {
             Text(stringResource(R.string.tartarus_masque_connect))
+        }
+        TextButton(onClick = { showDiagnostics = true }) {
+            Text(stringResource(R.string.tartarus_masque_diagnostics))
+        }
+        if (showDiagnostics) {
+            TartarusDiagnosticsDialog(
+                softEtherState = TartarusSoftEther.SoftEtherState.Idle,
+                onClose = { showDiagnostics = false }
+            )
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(

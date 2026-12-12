@@ -172,7 +172,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             MainAction.ToggleService -> handleFabAction()
             MainAction.ToggleFreeGate -> handleFreeGateToggle()
             MainAction.ToggleFoxy -> handleFoxyToggle()
-            is MainAction.ToggleMasque -> handleMasqueToggle(action.country)
+            is MainAction.ToggleMasque -> handleMasqueToggle(action.country, action.transport)
             MainAction.TestCurrentServer -> handleLayoutTestClick()
             MainAction.ImportQRcode -> importQRcode()
             MainAction.ImportConfigLocal -> importConfigLocal()
@@ -332,7 +332,7 @@ open class MainActivity : HelperBaseComponentActivity() {
      * libaether, Xray dials its SOCKS5), so connecting stops
      * SoftEther/OpenVPN/Foxy first — one engine at a time.
      */
-    private fun handleMasqueToggle(country: String?) {
+    private fun handleMasqueToggle(country: String?, transport: String? = null) {
         val masqueSelected = mainViewModel.uiState.value.selectedGuid == TartarusMasque.PROFILE_GUID
         if (mainViewModel.uiState.value.isRunning && masqueSelected) {
             LauncherManager.stopService(this)
@@ -343,7 +343,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
         if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
         if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
-        TartarusMasque.ensureProfile(country)
+        TartarusMasque.ensureProfile(country, transport)
         mainViewModel.onAction(MainAction.RefreshGroups)
         requestServiceStart()
     }

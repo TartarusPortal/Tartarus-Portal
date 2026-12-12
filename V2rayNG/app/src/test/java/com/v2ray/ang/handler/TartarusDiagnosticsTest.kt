@@ -47,6 +47,17 @@ class TartarusDiagnosticsTest {
     }
 
     @Test
+    fun filter_keepsAetherAndFxcoreLines() {
+        val lines = listOf(
+            "12-12 23:05:54.000  1234  1234 I com.tartarus.portal.fdroid: [aether] scanning gateways",
+            "12-12 23:05:55.000  1234  1234 I com.tartarus.portal.fdroid: [fxcore] signin step=working",
+            "12-12 23:05:56.000  1234  1234 I Choreographer: skipped frames"
+        )
+        val kept = TartarusDiagnostics.filterDiagnosticLines(lines)
+        assertEquals(2, kept.size)
+    }
+
+    @Test
     fun filter_dropsEverythingWhenNoMatch() {
         val lines = listOf(
             "D Choreographer: skipped frames",

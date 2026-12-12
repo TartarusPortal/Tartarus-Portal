@@ -910,4 +910,7 @@
     <string name="tartarus_masque_credit">Aether core by CluvexStudio (AGPL-3.0). Unofficial client; not made or endorsed by Cloudflare.</string>
     <string name="tartarus_foxy_cancel">Cancel</string>
     <string name="tartarus_foxy_diagnostics">Core log (tap and hold to copy):</string>
+    <string name="tartarus_masque_timeout">Masque did not connect in 2 minutes — open Diagnostics in the Masque tab and send the log</string>
+    <string name="tartarus_masque_diagnostics">Diagnostics (core log)</string>
+    <string name="tartarus_masque_transport">Transport</string>
 </resources>

@@ -24,8 +24,11 @@ import com.v2ray.ang.enums.EConfigType
  *
  * Iran notes: masque-h2 with the default www.cloudflare.com SNI is
  * blocked on IPv4, while whitelisted SNIs pass, so the profile pins
- * SNI chatgpt.com and the HTTP/2 carrier with ClientHello
- * fragmentation, mirroring what was verified for MASQUE in Iran.
+ * SNI chatgpt.com on either carrier (the HTTP host stays the core's;
+ * --masque-sni only shapes the ClientHello). Matin's 2026-12-12 test
+ * hung forever on the h2 carrier, so the tab now offers the carrier:
+ * Auto/H3 is the default (v2.5 h3 starts with a STUN opener), H2
+ * keeps ClientHello fragmentation as the fallback.
  */
 object TartarusMasque {
 
@@ -35,6 +38,17 @@ object TartarusMasque {
     /** NAT64 exit choices shown in the tab; null entry = core's choice. */
     val COUNTRIES: List<String?> = listOf(null, "NL", "GB", "FI", "US")
 
+    /** Carrier choices shown in the tab; AUTO resolves to H3. */
+    enum class Transport { AUTO, H3, H2 }
+
+    /** Normalizes a tab transport choice; unknown/null = AUTO. */
+    internal fun transportOf(value: String?): Transport =
+        Transport.entries.firstOrNull { it.name == value?.trim()?.uppercase() } ?: Transport.AUTO
+
+    /** The AetherTransport a tab choice runs: Auto = H3 (STUN opener). */
+    internal fun aetherTransportOf(value: String?): AetherTransport =
+        if (transportOf(value) == Transport.H2) AetherTransport.HTTP2 else AetherTransport.HTTP3
+
     /** Normalizes a tab country choice to a --nat64 value, or null. */
     internal fun nat64Of(country: String?): String? =
         country?.trim()?.uppercase()?.takeIf { it in setOf("NL", "GB", "FI", "US") }
@@ -43,15 +57,17 @@ object TartarusMasque {
      * Creates/refreshes the synthetic gool profile for [country]
      * (null = Auto) and selects it. Returns its GUID.
      */
-    fun ensureProfile(country: String?): String {
+    fun ensureProfile(country: String?, transport: String? = null): String {
         val nat64 = nat64Of(country)
+        val carrier = aetherTransportOf(transport)
         val profile = ProfileItem.create(EConfigType.AETHER).apply {
             remarks = if (nat64 == null) "Masque (Aether gool)" else "Masque (Aether gool · $nat64)"
             subscriptionId = AppConfig.DEFAULT_SUBSCRIPTION_ID
             aetherProtocol = AetherProtocol.WG_OVER_MASQUE.type
-            aetherTransport = AetherTransport.HTTP2.type
+            aetherTransport = carrier.type
             aetherMasqueSni = MASQUE_SNI
-            aetherFragment = true
+            // Fragmentation shapes the h2 ClientHello only; h3 ignores it.
+            aetherFragment = carrier == AetherTransport.HTTP2
             aetherNat64 = nat64
         }
         MmkvManager.encodeServerConfig(PROFILE_GUID, profile)
