@@ -269,6 +269,21 @@ jobs:
         cp -r ${{ github.workspace }}/libs-psiphon/. ${{ github.workspace }}/V2rayNG/app/libs/
         cp -r ${{ github.workspace }}/libs-pt/. ${{ github.workspace }}/V2rayNG/app/libs/
 
+    # TEST (foxy-test): Aether 2.5.0 core. The pinned submodule is the
+    # patterniha fork at v2.4.0; 2.5.0 (CluvexStudio, AGPL-3.0) makes
+    # gool exit through a NAT64 abroad (NL/GB/FI/US, --nat64) instead
+    # of a local exit. Stage the upstream official Android arm64
+    # binary as libaether.so (arm64 is the only published ABI),
+    # sha256-pinned; Psiphon/lyrebird keep the locally built ones.
+    - name: Stage Aether 2.5.0 core (libaether.so, arm64)
+      run: |
+        curl -fsSL -o /tmp/aether-android-arm64.tar.gz \
+          https://github.com/CluvexStudio/Aether/releases/download/v2.5.0/aether-android-arm64.tar.gz
+        echo "24e5ada7cab528da4c876c6686c3b67f3500a70e4a146139f18a620800c12c5f  /tmp/aether-android-arm64.tar.gz" | sha256sum -c -
+        mkdir -p /tmp/aether250 && tar -xzf /tmp/aether-android-arm64.tar.gz -C /tmp/aether250 aether
+        install -m 755 /tmp/aether250/aether V2rayNG/app/libs/arm64-v8a/libaether.so
+        ls -l V2rayNG/app/libs/arm64-v8a/libaether.so
+
     # Psiphon's client starts with the newest server list the build could fetch, so a fresh install has
     # servers before it can reach the list on its own; see fetch-psiphon-servers.sh.
     - name: Fetch the Psiphon server list

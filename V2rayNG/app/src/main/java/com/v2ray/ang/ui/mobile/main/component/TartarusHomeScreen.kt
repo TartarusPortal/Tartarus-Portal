@@ -71,6 +71,7 @@ import com.v2ray.ang.handler.TartarusDiagnostics
 import com.v2ray.ang.handler.TartarusFreeGate
 import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
 import com.v2ray.ang.handler.TartarusFoxy
+import com.v2ray.ang.handler.TartarusMasque
 import com.v2ray.ang.handler.TartarusSoftEther
 import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.ui.mobile.main.MainAction
@@ -106,8 +107,9 @@ private val TartarusDotOff = Color(0xFF9AA3B2)
 private const val TAB_SERVERS = 0
 private const val TAB_FREEGATE = 1
 private const val TAB_MASQUE = 2
-private const val TAB_CUSTOM = 3
-private const val TAB_SETTINGS = 4
+private const val TAB_FOXY = 3
+private const val TAB_CUSTOM = 4
+private const val TAB_SETTINGS = 5
 
 /**
  * Tartarus Portal home (Design 3).
@@ -122,8 +124,10 @@ private const val TAB_SETTINGS = 4
  *   [TartarusSoftEther]; the native SoftEther protocol, over HTTPS/TLS
  *   on 443, is the FreeGate engine now — OpenVPN stays in the build as
  *   a fallback until SoftEther is verified on Matin's phone).
- * - Masque: a placeholder for MASQUE/WARP (no registration or connect
- *   flow yet).
+ * - Masque (TEST): Aether gool, foreign NAT64 exit (see
+ *   [TartarusMasque]); gated by the panel show_masque toggle.
+ * - Foxy (TEST): Firefox VPN with the user's own account; always
+ *   visible in the test build.
  * - Custom Configs: the manually-added servers (the default group, so
  *   servers added by hand before this change stay here), with the stock
  *   add/import flow.
@@ -265,7 +269,8 @@ fun TartarusHomeScreen(
                     onRefresh = { mainViewModel.refreshPanelServers() },
                     onTest = { mainViewModel.testAllFreeServers() }
                 )
-                TAB_MASQUE -> TartarusFoxyTab(onAction = onAction)
+                TAB_MASQUE -> TartarusMasqueTab(onAction = onAction)
+                TAB_FOXY -> TartarusFoxyTab(onAction = onAction)
                 TAB_CUSTOM -> TartarusCustomTab(
                     rows = customState.rows,
                     selectedGuid = uiState.selectedGuid,
@@ -322,7 +327,8 @@ fun TartarusHomeScreen(
                             isSoftEtherActive -> onAction(MainAction.ToggleFreeGate)
                             uiState.isRunning -> onAction(MainAction.ToggleService)
                             selectedTab == TAB_FREEGATE -> onAction(MainAction.ToggleFreeGate)
-                            selectedTab == TAB_MASQUE -> onAction(MainAction.ToggleFoxy)
+                            selectedTab == TAB_MASQUE -> onAction(MainAction.ToggleMasque())
+                            selectedTab == TAB_FOXY -> onAction(MainAction.ToggleFoxy)
                             else -> onAction(MainAction.ToggleService)
                         }
                     }
@@ -570,12 +576,20 @@ private fun TartarusBottomNav(
         if (showMasqueTab) {
             TartarusNavItem(
                 tab = TAB_MASQUE,
-                labelRes = R.string.tartarus_tab_foxy,
+                labelRes = R.string.tartarus_tab_masque,
                 iconRes = R.drawable.ic_lock_24dp,
                 selectedTab = selectedTab,
                 onSelect = onSelect
             )
         }
+        // TEST build: Foxy stays visible regardless of panel toggles.
+        TartarusNavItem(
+            tab = TAB_FOXY,
+            labelRes = R.string.tartarus_tab_foxy,
+            iconRes = R.drawable.ic_privacy_24dp,
+            selectedTab = selectedTab,
+            onSelect = onSelect
+        )
         TartarusNavItem(
             tab = TAB_CUSTOM,
             labelRes = R.string.tartarus_tab_custom,
@@ -1361,10 +1375,79 @@ private fun TartarusSettingsRow(
     }
 }
 
+
+/**
+ * Masque tab (TEST build, foxy-test branch): Aether gool — a WireGuard
+ * WARP identity registered inside a MASQUE tunnel, exiting through a
+ * NAT64 abroad (NL/GB/FI/US) since Aether 2.5.0, so the location is
+ * foreign instead of Iran. Country chips pick the NAT64; Auto leaves
+ * the choice to the core. Connect goes through
+ * MainAction.ToggleMasque (stock AETHER profile, see [TartarusMasque]).
+ */
+@Composable
+private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
+    var country by rememberSaveable { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.tartarus_masque_title),
+            color = TartarusNavy,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = stringResource(R.string.tartarus_masque_hint),
+            color = TartarusMuted,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = stringResource(R.string.tartarus_masque_country),
+            color = TartarusNavy,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TartarusMasque.COUNTRIES.forEach { choice ->
+                val selected = country == choice
+                Text(
+                    text = choice ?: stringResource(R.string.tartarus_masque_auto),
+                    color = if (selected) Color.White else TartarusNavy,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) TartarusNavy else TartarusSectionBg)
+                        .clickable { country = choice }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
+        TextButton(onClick = { onAction(MainAction.ToggleMasque(country)) }) {
+            Text(stringResource(R.string.tartarus_masque_connect))
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.tartarus_masque_credit),
+            color = TartarusMuted,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
 /**
  * Foxy tab (TEST build, foxy-test branch): Firefox VPN via the
- * arman-vpn-client core. Replaces the Masque placeholder in this test
- * build; the panel show_masque toggle still gates the tab. Each user
+ * arman-vpn-client core. Sits beside the Masque tab in this test
+ * build and stays visible regardless of panel toggles. Each user
  * signs in with their own Firefox account (50 GB/month free quota);
  * the core persists the session, the app never stores the password.
  * Connect goes through MainAction.ToggleFoxy (Xray SOCKS outbound to

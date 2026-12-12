@@ -894,4 +894,10 @@
     <string name="tartarus_foxy_failed">Foxy ناموفق بود</string>
     <string name="tartarus_foxy_not_installed">هسته‌ی Foxy در این نسخه نیست</string>
     <string name="tartarus_foxy_credit">هسته‌ی Foxy: arman-vpn-client ساخته‌ی armanlife (GPL-3.0). کلاینت غیررسمی؛ ساخته یا تأییدشده‌ی موزیلا نیست.</string>
+    <string name="tartarus_masque_title">Masque — Aether gool (تستی)</string>
+    <string name="tartarus_masque_hint">WARP رایگان از داخل تونل MASQUE. لوکیشن خروجی خارجیه (هلند، انگلیس، فنلاند یا آمریکا)، نه ایران. اکانت لازم نیست.</string>
+    <string name="tartarus_masque_country">کشور خروجی</string>
+    <string name="tartarus_masque_auto">خودکار</string>
+    <string name="tartarus_masque_connect">اتصال / قطع اتصال</string>
+    <string name="tartarus_masque_credit">هسته‌ی Aether از CluvexStudio (AGPL-3.0). کلاینت غیررسمی؛ ساخته یا تأیید Cloudflare نیست.</string>
 </resources>

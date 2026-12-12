@@ -182,6 +182,12 @@ data class ProfileItem(
 
     /** The command line of this profile's core, written by hand in place of the one built from the settings; null follows the settings. */
     var aetherCommand: String? = null,
+
+    /**
+     * Tartarus TEST: NAT64 exit country for gool (WireGuard over MASQUE), the core's --nat64
+     * (aether 2.5.0+): NL, GB, FI, US or off; null means the core's own choice.
+     */
+    var aetherNat64: String? = null,
 ) {
 
     companion object {

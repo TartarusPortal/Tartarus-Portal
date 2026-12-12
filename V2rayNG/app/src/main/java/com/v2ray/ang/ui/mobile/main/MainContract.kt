@@ -62,6 +62,9 @@ sealed interface MainAction {
      */
     data object ToggleFreeGate : MainAction
     data object ToggleFoxy : MainAction
+
+    /** Tartarus TEST: toggles Masque (Aether gool); [country] is the NAT64 exit, null = Auto. */
+    data class ToggleMasque(val country: String? = null) : MainAction
     data object TestCurrentServer : MainAction
     data object TestAllServers : MainAction
     data object TestRealAllServers : MainAction

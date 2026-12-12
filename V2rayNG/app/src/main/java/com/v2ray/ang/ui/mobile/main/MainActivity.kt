@@ -21,6 +21,7 @@ import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.TartarusFoxy
+import com.v2ray.ang.handler.TartarusMasque
 import com.v2ray.ang.handler.TartarusOpenVpn
 import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.handler.TartarusSoftEther
@@ -171,6 +172,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             MainAction.ToggleService -> handleFabAction()
             MainAction.ToggleFreeGate -> handleFreeGateToggle()
             MainAction.ToggleFoxy -> handleFoxyToggle()
+            is MainAction.ToggleMasque -> handleMasqueToggle(action.country)
             MainAction.TestCurrentServer -> handleLayoutTestClick()
             MainAction.ImportQRcode -> importQRcode()
             MainAction.ImportConfigLocal -> importConfigLocal()
@@ -319,6 +321,28 @@ open class MainActivity : HelperBaseComponentActivity() {
         if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
         TartarusFoxy.ensureCore(this)
         TartarusFoxy.ensureSocksProfile()
+        mainViewModel.onAction(MainAction.RefreshGroups)
+        requestServiceStart()
+    }
+
+    /**
+     * TEST (foxy-test): toggles Masque (Aether gool). The synthetic
+     * AETHER profile rides the normal service (CoreServiceManager runs
+     * libaether, Xray dials its SOCKS5), so connecting stops
+     * SoftEther/OpenVPN/Foxy first — one engine at a time.
+     */
+    private fun handleMasqueToggle(country: String?) {
+        val masqueSelected = mainViewModel.uiState.value.selectedGuid == TartarusMasque.PROFILE_GUID
+        if (mainViewModel.uiState.value.isRunning && masqueSelected) {
+            LauncherManager.stopService(this)
+            mainViewModel.onAction(MainAction.RefreshServiceState)
+            return
+        }
+        if (TartarusSoftEther.isRunning) TartarusSoftEther.disconnect(this)
+        if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
+        if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
+        if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
+        TartarusMasque.ensureProfile(country)
         mainViewModel.onAction(MainAction.RefreshGroups)
         requestServiceStart()
     }

@@ -342,6 +342,11 @@ object AetherCoreManager {
      * own wherever the app looks options up word by word: a link carrying dns=--upstream would leave the core
      * without the upstream the app gives it, so that it dialled out around Xray.
      */
+    /** The --nat64 value a profile asks for: NL/GB/FI/US/off, or null for the core's choice. */
+    internal fun nat64Argument(value: String?): String? =
+        value?.trim()?.uppercase(Locale.US)?.takeIf { it in setOf("NL", "GB", "FI", "US", "OFF") }
+            ?.let { if (it == "OFF") "off" else it }
+
     private fun settingValue(value: String?): String? = value?.trim()?.takeUnless { it.isEmpty() || it.startsWith('-') }
 
     fun buildArguments(
@@ -401,6 +406,11 @@ object AetherCoreManager {
                 // default named as well, so that the command shows what is sent; the HTTP host stays the core's.
                 if (protocol.overMasque) {
                     addAll(listOf("--masque-sni", settingValue(profile.aetherMasqueSni) ?: AppConfig.AETHER_MASQUE_SNI))
+                }
+                // Tartarus TEST: gool exits through a NAT64 in the named country (aether
+                // 2.5.0+, --nat64 NL/GB/FI/US/off) so the exit is foreign, not local.
+                if (protocol == AetherProtocol.WG_OVER_MASQUE) {
+                    nat64Argument(profile.aetherNat64)?.let { addAll(listOf("--nat64", it)) }
                 }
                 if (protocol.overMasque && transport == AetherTransport.HTTP2) {
                     add("--h2")

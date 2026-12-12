@@ -500,6 +500,8 @@ class MainViewModel(
             MainAction.Initialize -> initialize()
             // Foxy connect is handled in MainActivity (service orchestration).
             MainAction.ToggleFoxy -> Unit
+            // Masque connect is handled in MainActivity (service orchestration).
+            is MainAction.ToggleMasque -> Unit
             MainAction.RefreshServiceState -> queryServiceState()
             MainAction.RefreshGroups -> setupGroupTab(forceRefresh = true)
             MainAction.TestAllServers -> testAllRealPing(true)

@@ -898,4 +898,10 @@
     <string name="tartarus_foxy_failed">Foxy failed</string>
     <string name="tartarus_foxy_not_installed">Foxy core is not in this build</string>
     <string name="tartarus_foxy_credit">Foxy core: arman-vpn-client by armanlife (GPL-3.0). Unofficial client; not made or endorsed by Mozilla.</string>
+    <string name="tartarus_masque_title">Masque — Aether gool (test)</string>
+    <string name="tartarus_masque_hint">Free WARP through a MASQUE tunnel. The exit location is abroad (Netherlands, UK, Finland or USA), not Iran. No account needed.</string>
+    <string name="tartarus_masque_country">Exit country</string>
+    <string name="tartarus_masque_auto">Auto</string>
+    <string name="tartarus_masque_connect">Connect / Disconnect</string>
+    <string name="tartarus_masque_credit">Aether core by CluvexStudio (AGPL-3.0). Unofficial client; not made or endorsed by Cloudflare.</string>
 </resources>
