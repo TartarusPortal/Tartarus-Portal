@@ -52,6 +52,12 @@ object CoreServiceManager {
 
     private const val AETHER_WARM_UP_MS = 30_000L
 
+    // Tartarus TEST: the Masque tab profile fails loudly after this long
+    // instead of "still connecting" forever; stock Aether profiles keep
+    // the unbounded warm-up (scans can legitimately take minutes).
+    private const val TARTARUS_MASQUE_WARM_UP_CAP_MS = 120_000L
+    private const val TARTARUS_MASQUE_GUID = "tartarus-masque-gool"
+
     private val coreController: CoreController = CoreNativeManager.newCoreController(CoreCallback())
     private val mMsgReceive = ReceiveMessageHandler()
     private var currentConfig: ProfileItem? = null
@@ -374,11 +380,33 @@ object CoreServiceManager {
         NotificationManager.setStatusLine(connecting)
         aetherWarmUpJob = aetherScope.launch {
             var listening = false
-            while (isActive && !listening && AetherCoreManager.isRunning) {
+            val capMs = if (guid == TARTARUS_MASQUE_GUID) {
+                TARTARUS_MASQUE_WARM_UP_CAP_MS
+            } else {
+                Long.MAX_VALUE
+            }
+            val startedAt = System.currentTimeMillis()
+            while (isActive && !listening && AetherCoreManager.isRunning &&
+                System.currentTimeMillis() - startedAt < capMs
+            ) {
                 listening = AetherCoreManager.awaitListening(AETHER_WARM_UP_MS)
             }
-            when (AetherCoreManager.warmUpOutcome(listening, isActive, isRunning())) {
+            val elapsedMs = System.currentTimeMillis() - startedAt
+            when (AetherCoreManager.warmUpOutcome(listening, isActive, isRunning(), elapsedMs, capMs)) {
                 AetherCoreManager.WarmUpOutcome.ABANDONED -> Unit
+                AetherCoreManager.WarmUpOutcome.TIMED_OUT -> {
+                    LogUtil.e(
+                        AppConfig.TAG,
+                        "StartCore-Manager: Aether core did not listen within ${capMs}ms, stopping, guid=$guid\n" +
+                            AetherCoreManager.diagnosticsTail()
+                    )
+                    MessageHelper.sendMsg2UI(
+                        service,
+                        AppConfig.MSG_STATE_START_FAILURE,
+                        service.getString(R.string.tartarus_masque_timeout)
+                    )
+                    serviceControl?.get()?.stopService()
+                }
                 // The core's exit callback reports it as well; the service stops on whichever comes first.
                 AetherCoreManager.WarmUpOutcome.CORE_EXITED -> onAetherExit(guid)
                 AetherCoreManager.WarmUpOutcome.LISTENING -> {

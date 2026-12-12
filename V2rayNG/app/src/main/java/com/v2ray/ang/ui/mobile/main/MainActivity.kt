@@ -20,6 +20,8 @@ import com.v2ray.ang.extension.toast
 import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.handler.TartarusFoxy
+import com.v2ray.ang.handler.TartarusMasque
 import com.v2ray.ang.handler.TartarusOpenVpn
 import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.handler.TartarusSoftEther
@@ -169,6 +171,8 @@ open class MainActivity : HelperBaseComponentActivity() {
         when (action) {
             MainAction.ToggleService -> handleFabAction()
             MainAction.ToggleFreeGate -> handleFreeGateToggle()
+            MainAction.ToggleFoxy -> handleFoxyToggle()
+            is MainAction.ToggleMasque -> handleMasqueToggle(action.country, action.transport)
             MainAction.TestCurrentServer -> handleLayoutTestClick()
             MainAction.ImportQRcode -> importQRcode()
             MainAction.ImportConfigLocal -> importConfigLocal()
@@ -238,6 +242,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             // and OpenVPN first, or the tunnels would fight over the TUN.
             if (TartarusSoftEther.isRunning) TartarusSoftEther.disconnect(this)
             if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
+            if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
             requestServiceStart()
         }
     }
@@ -271,6 +276,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             mainViewModel.onAction(MainAction.RefreshServiceState)
         }
         if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
+        if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
         val intent = VpnService.prepare(this)
         if (intent == null) startFreeGateVpn() else requestVpnPermissionForFreeGate.launch(intent)
     }
@@ -289,6 +295,57 @@ open class MainActivity : HelperBaseComponentActivity() {
         val selectedId = mainViewModel.selectedFreeServerId.value
         return mainViewModel.freeServers.value.firstOrNull { it.id == selectedId }
             ?: mainViewModel.freeServers.value.firstOrNull()
+    }
+
+    /**
+     * TEST (foxy-test): toggles Foxy. Foxy traffic rides the normal
+     * Xray service with a SOCKS outbound to the fxcore process, so
+     * connecting stops SoftEther/OpenVPN, starts fxcore, selects the
+     * synthetic Foxy profile and starts Xray. Disconnecting stops
+     * both Xray and fxcore.
+     */
+    private fun handleFoxyToggle() {
+        val foxySelected = mainViewModel.uiState.value.selectedGuid == TartarusFoxy.PROFILE_GUID
+        if (mainViewModel.uiState.value.isRunning && foxySelected) {
+            LauncherManager.stopService(this)
+            TartarusFoxy.stopCore()
+            mainViewModel.onAction(MainAction.RefreshServiceState)
+            return
+        }
+        if (!TartarusFoxy.isEngineAvailable(this)) {
+            toast(R.string.tartarus_foxy_not_installed)
+            return
+        }
+        if (TartarusSoftEther.isRunning) TartarusSoftEther.disconnect(this)
+        if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
+        if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
+        TartarusFoxy.ensureCore(this)
+        TartarusFoxy.powerOn()
+        TartarusFoxy.ensureSocksProfile()
+        mainViewModel.onAction(MainAction.RefreshGroups)
+        requestServiceStart()
+    }
+
+    /**
+     * TEST (foxy-test): toggles Masque (Aether gool). The synthetic
+     * AETHER profile rides the normal service (CoreServiceManager runs
+     * libaether, Xray dials its SOCKS5), so connecting stops
+     * SoftEther/OpenVPN/Foxy first — one engine at a time.
+     */
+    private fun handleMasqueToggle(country: String?, transport: String? = null) {
+        val masqueSelected = mainViewModel.uiState.value.selectedGuid == TartarusMasque.PROFILE_GUID
+        if (mainViewModel.uiState.value.isRunning && masqueSelected) {
+            LauncherManager.stopService(this)
+            mainViewModel.onAction(MainAction.RefreshServiceState)
+            return
+        }
+        if (TartarusSoftEther.isRunning) TartarusSoftEther.disconnect(this)
+        if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
+        if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
+        if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
+        TartarusMasque.ensureProfile(country, transport)
+        mainViewModel.onAction(MainAction.RefreshGroups)
+        requestServiceStart()
     }
 
     private fun requestServiceStart() {

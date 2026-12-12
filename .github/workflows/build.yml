@@ -12,6 +12,8 @@ on:
       # my-releases is the working branch the private repo builds from;
       # a push there starts a build, so no manual dispatch is needed.
       - my-releases
+      # foxy-test: TEST-ONLY Foxy build, published to a DRAFT release.
+      - foxy-test
 
 permissions:
   contents: read
@@ -244,12 +246,43 @@ jobs:
         path: ${{ github.workspace }}/libs-pt
         key: pt-${{ runner.os }}-${{ env.GO_VERSION }}-${{ hashFiles('aether/pt-build.sh') }}-${{ hashFiles('compile-pt.sh') }}
 
+    # TEST (foxy-test): build the Firefox VPN core (arman-vpn-client,
+    # GPL-3.0, pinned tag) as libfxcore.so. Our runner (fxcore/) is
+    # copied into the upstream module because its packages are internal.
+    - name: Build Foxy core (libfxcore.so)
+      run: |
+        git clone --depth 1 --branch v1.0.24 https://github.com/armanlife/arman-vpn-client fx-src
+        mkdir -p fx-src/core/cmd/fxcore
+        cp fxcore/main.go fxcore/extra-roots.pem fx-src/core/cmd/fxcore/
+        mkdir -p libs-fx/arm64-v8a
+        cd fx-src/core
+        CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath \
+          -ldflags "-s -w -buildid=" \
+          -o "$GITHUB_WORKSPACE/libs-fx/arm64-v8a/libfxcore.so" ./cmd/fxcore
+        ls -l "$GITHUB_WORKSPACE/libs-fx/arm64-v8a"
+
     - name: Stage the native libraries
       run: |
         cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
+        cp -r ${{ github.workspace }}/libs-fx/. ${{ github.workspace }}/V2rayNG/app/libs/
         cp -r ${{ github.workspace }}/libs-aether/. ${{ github.workspace }}/V2rayNG/app/libs/
         cp -r ${{ github.workspace }}/libs-psiphon/. ${{ github.workspace }}/V2rayNG/app/libs/
         cp -r ${{ github.workspace }}/libs-pt/. ${{ github.workspace }}/V2rayNG/app/libs/
+
+    # TEST (foxy-test): Aether 2.5.0 core. The pinned submodule is the
+    # patterniha fork at v2.4.0; 2.5.0 (CluvexStudio, AGPL-3.0) makes
+    # gool exit through a NAT64 abroad (NL/GB/FI/US, --nat64) instead
+    # of a local exit. Stage the upstream official Android arm64
+    # binary as libaether.so (arm64 is the only published ABI),
+    # sha256-pinned; Psiphon/lyrebird keep the locally built ones.
+    - name: Stage Aether 2.5.0 core (libaether.so, arm64)
+      run: |
+        curl -fsSL -o /tmp/aether-android-arm64.tar.gz \
+          https://github.com/CluvexStudio/Aether/releases/download/v2.5.0/aether-android-arm64.tar.gz
+        echo "24e5ada7cab528da4c876c6686c3b67f3500a70e4a146139f18a620800c12c5f  /tmp/aether-android-arm64.tar.gz" | sha256sum -c -
+        mkdir -p /tmp/aether250 && tar -xzf /tmp/aether-android-arm64.tar.gz -C /tmp/aether250 aether
+        install -m 755 /tmp/aether250/aether V2rayNG/app/libs/arm64-v8a/libaether.so
+        ls -l V2rayNG/app/libs/arm64-v8a/libaether.so
 
     # Psiphon's client starts with the newest server list the build could fetch, so a fresh install has
     # servers before it can reach the list on its own; see fetch-psiphon-servers.sh.
@@ -272,6 +305,26 @@ jobs:
         tag: ${{ env.CURRENT_TAG }}
         fileName: 'libv2ray.aar'
         out-file-path: V2rayNG/app/libs/
+
+    # PRIVATE TEST ONLY (foxy-test): swap in mirage-sni libgojni if parent
+    # provided MIRAGE_LIBGOJNI_URL secret (private hosting) — never on my-releases.
+    - name: Stage mirage-sni core (private test)
+      if: github.ref == 'refs/heads/foxy-test'
+      env:
+        MIRAGE_LIBGOJNI_URL: ${{ secrets.MIRAGE_LIBGOJNI_URL }}
+      run: |
+        if [ -z "$MIRAGE_LIBGOJNI_URL" ]; then echo "no mirage core URL, skipping"; exit 0; fi
+        curl -fsSL -o /tmp/libgojni.so "$MIRAGE_LIBGOJNI_URL"
+        echo "635f8de860ad2a423aee571ecec26a11ad76a4adce312037557823d5bca4274e  /tmp/libgojni.so" | sha256sum -c -
+        python3 - <<'PY'
+        import zipfile, shutil
+        src='V2rayNG/app/libs/libv2ray.aar'; dst='/tmp/libv2ray.aar'
+        zin=zipfile.ZipFile(src); zout=zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED)
+        for i in zin.infolist():
+            data=open('/tmp/libgojni.so','rb').read() if i.filename=='jni/arm64-v8a/libgojni.so' else zin.read(i.filename)
+            zout.writestr(i, data)
+        zout.close(); shutil.move(dst, src); print('mirage libgojni staged')
+        PY
 
     - name: Setup Java
       uses: actions/setup-java@v6
@@ -365,10 +418,21 @@ jobs:
         GH_REPO: ${{ github.repository }}
       run: |
         VERSION=$(grep 'versionName' V2rayNG/app/build.gradle.kts | grep -oP '"\K[0-9]+\.[0-9]+\.[0-9]+' | tail -1)
-        TAG="v$VERSION"
         APK=$(ls V2rayNG/app/build/outputs/apk/*/release/*arm64-v8a*.apk | head -1)
-        echo "Publishing $APK as release $TAG"
-        gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Tartarus Portal $TAG" --notes "Debug build (arm64-v8a). Based On PattNG By Patterniha."
+        if [ "${{ github.ref_name }}" = "foxy-test" ]; then
+          # TEST build: DRAFT release only, never public Releases.
+          TAG="v$VERSION-foxy-test"
+          echo "Publishing $APK as DRAFT release $TAG"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Tartarus Portal $TAG (TEST)" --notes "Foxy test build (arm64-v8a). Not a public release."
+        else
+          TAG="v$VERSION"
+          echo "Publishing $APK as release $TAG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Tartarus Portal $TAG" --notes-file RELEASE_NOTES.md --prerelease=false --draft=false
+          else
+            gh release create "$TAG" --title "Tartarus Portal $TAG" --notes-file RELEASE_NOTES.md
+          fi
+        fi
         gh release upload "$TAG" "$APK" --clobber
         gh release view "$TAG" --json url --jq .url
 

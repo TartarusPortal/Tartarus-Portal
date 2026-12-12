@@ -342,6 +342,11 @@ object AetherCoreManager {
      * own wherever the app looks options up word by word: a link carrying dns=--upstream would leave the core
      * without the upstream the app gives it, so that it dialled out around Xray.
      */
+    /** The --nat64 value a profile asks for: NL/GB/FI/US/off, or null for the core's choice. */
+    internal fun nat64Argument(value: String?): String? =
+        value?.trim()?.uppercase(Locale.US)?.takeIf { it in setOf("NL", "GB", "FI", "US", "OFF") }
+            ?.let { if (it == "OFF") "off" else it }
+
     private fun settingValue(value: String?): String? = value?.trim()?.takeUnless { it.isEmpty() || it.startsWith('-') }
 
     fun buildArguments(
@@ -401,6 +406,11 @@ object AetherCoreManager {
                 // default named as well, so that the command shows what is sent; the HTTP host stays the core's.
                 if (protocol.overMasque) {
                     addAll(listOf("--masque-sni", settingValue(profile.aetherMasqueSni) ?: AppConfig.AETHER_MASQUE_SNI))
+                }
+                // Tartarus TEST: gool exits through a NAT64 in the named country (aether
+                // 2.5.0+, --nat64 NL/GB/FI/US/off) so the exit is foreign, not local.
+                if (protocol == AetherProtocol.WG_OVER_MASQUE) {
+                    nat64Argument(profile.aetherNat64)?.let { addAll(listOf("--nat64", it)) }
                 }
                 if (protocol.overMasque && transport == AetherTransport.HTTP2) {
                     add("--h2")
@@ -1005,7 +1015,9 @@ object AetherCoreManager {
         val appContext = context.applicationContext
         var logLevel = coreLogLevel(MmkvManager.decodeSettingsString(AppConfig.PREF_LOGLEVEL))
         // The ready word is an info line; a quieter setting must not leave a Psiphon session waiting for it.
-        if (readyNeedsWord(core.arguments) && logLevel !in infoLevels) logLevel = DEFAULT_LOG_LEVEL
+        // Tartarus TEST: MASQUE/gool sessions also keep info lines — a silent core
+        // made the 2026-12-12 Masque hang undiagnosable from the phone log.
+        if (needsInfoLines(core.arguments) && logLevel !in infoLevels) logLevel = DEFAULT_LOG_LEVEL
         val arguments = withLogLevel(core.arguments, logLevel)
         val next = Session(
             core.port,
@@ -1024,6 +1036,11 @@ object AetherCoreManager {
      * True when the listener the app dials is Psiphon's, inside the tunnel or alone: it answers the
      * greeting before it carries anything, so readiness needs the core's word as well.
      */
+    /** True when the session must keep the core's info lines (ready word, or MASQUE/gool diagnostics). */
+    internal fun needsInfoLines(arguments: List<String>): Boolean =
+        readyNeedsWord(arguments) || "--masque-sni" in arguments ||
+            valueAfter(arguments, "--protocol") == "gool"
+
     internal fun readyNeedsWord(arguments: List<String>): Boolean = when (aloneOf(arguments)) {
         PSIPHON_NAME -> true
         TOR_NAME -> false
@@ -1120,15 +1137,33 @@ object AetherCoreManager {
 
         /** The wait was cancelled or the service stopped meanwhile; nothing is left to report. */
         ABANDONED,
+
+        /** Tartarus TEST: the warm-up cap elapsed with the core alive but never listening. */
+        TIMED_OUT,
     }
 
     /**
      * Decides what the warm-up wait reports. A core that died before its listener came up is reported
      * here as well as by its exit callback, and the service stops on whichever comes first.
      */
-    internal fun warmUpOutcome(listening: Boolean, active: Boolean, serviceRunning: Boolean): WarmUpOutcome = when {
+    internal fun warmUpOutcome(listening: Boolean, active: Boolean, serviceRunning: Boolean): WarmUpOutcome =
+        warmUpOutcome(listening, active, serviceRunning, elapsedMs = 0, capMs = Long.MAX_VALUE)
+
+    /**
+     * As above, with a warm-up cap: a core still alive after [capMs] without
+     * listening is TIMED_OUT instead of "connecting" forever (Tartarus
+     * Masque test profile; stock profiles keep the unbounded wait).
+     */
+    internal fun warmUpOutcome(
+        listening: Boolean,
+        active: Boolean,
+        serviceRunning: Boolean,
+        elapsedMs: Long,
+        capMs: Long,
+    ): WarmUpOutcome = when {
         !active || !serviceRunning -> WarmUpOutcome.ABANDONED
         listening -> WarmUpOutcome.LISTENING
+        elapsedMs >= capMs -> WarmUpOutcome.TIMED_OUT
         else -> WarmUpOutcome.CORE_EXITED
     }
 
@@ -1142,9 +1177,19 @@ object AetherCoreManager {
      */
     internal fun answersSocks(port: Int): Boolean = socksAnswers.answers(port)
 
+    // Tartarus TEST: last core output lines, for diagnostics/failure UI.
+    // The session core runs in the daemon process, so the UI reads these
+    // through logcat (relay below); the buffer serves same-process callers.
+    private val coreLog = ArrayDeque<String>()
+    fun diagnosticsTail(): String = synchronized(coreLog) { coreLog.joinToString("\n") }
+
     internal fun relay(line: String, source: String) {
         val text = line.trim()
         if (text.isEmpty()) return
+        synchronized(coreLog) {
+            coreLog.addLast("[$source] ${text.take(300)}")
+            while (coreLog.size > 80) coreLog.removeFirst()
+        }
         // Psiphon's report of the countries it can leave from is kept for the editor's list.
         PsiphonServerList.regionsOf(text)?.let(PsiphonServerList::remember)
         val message = "[$source] $text"
