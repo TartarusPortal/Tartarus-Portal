@@ -12,6 +12,8 @@ on:
       # my-releases is the working branch the private repo builds from;
       # a push there starts a build, so no manual dispatch is needed.
       - my-releases
+      # foxy-test: TEST-ONLY Foxy build, published to a DRAFT release.
+      - foxy-test
 
 permissions:
   contents: read
@@ -244,9 +246,25 @@ jobs:
         path: ${{ github.workspace }}/libs-pt
         key: pt-${{ runner.os }}-${{ env.GO_VERSION }}-${{ hashFiles('aether/pt-build.sh') }}-${{ hashFiles('compile-pt.sh') }}
 
+    # TEST (foxy-test): build the Firefox VPN core (arman-vpn-client,
+    # GPL-3.0, pinned tag) as libfxcore.so. Our runner (fxcore/) is
+    # copied into the upstream module because its packages are internal.
+    - name: Build Foxy core (libfxcore.so)
+      run: |
+        git clone --depth 1 --branch v1.0.24 https://github.com/armanlife/arman-vpn-client fx-src
+        mkdir -p fx-src/core/cmd/fxcore
+        cp fxcore/main.go fxcore/extra-roots.pem fx-src/core/cmd/fxcore/
+        mkdir -p libs-fx/arm64-v8a
+        cd fx-src/core
+        CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath \
+          -ldflags "-s -w -buildid=" \
+          -o "$GITHUB_WORKSPACE/libs-fx/arm64-v8a/libfxcore.so" ./cmd/fxcore
+        ls -l "$GITHUB_WORKSPACE/libs-fx/arm64-v8a"
+
     - name: Stage the native libraries
       run: |
         cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
+        cp -r ${{ github.workspace }}/libs-fx/. ${{ github.workspace }}/V2rayNG/app/libs/
         cp -r ${{ github.workspace }}/libs-aether/. ${{ github.workspace }}/V2rayNG/app/libs/
         cp -r ${{ github.workspace }}/libs-psiphon/. ${{ github.workspace }}/V2rayNG/app/libs/
         cp -r ${{ github.workspace }}/libs-pt/. ${{ github.workspace }}/V2rayNG/app/libs/
@@ -365,10 +383,17 @@ jobs:
         GH_REPO: ${{ github.repository }}
       run: |
         VERSION=$(grep 'versionName' V2rayNG/app/build.gradle.kts | grep -oP '"\K[0-9]+\.[0-9]+\.[0-9]+' | tail -1)
-        TAG="v$VERSION"
         APK=$(ls V2rayNG/app/build/outputs/apk/*/release/*arm64-v8a*.apk | head -1)
-        echo "Publishing $APK as release $TAG"
-        gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Tartarus Portal $TAG" --notes "Debug build (arm64-v8a). Based On PattNG By Patterniha."
+        if [ "${{ github.ref_name }}" = "foxy-test" ]; then
+          # TEST build: DRAFT release only, never public Releases.
+          TAG="v$VERSION-foxy-test"
+          echo "Publishing $APK as DRAFT release $TAG"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Tartarus Portal $TAG (TEST)" --notes "Foxy test build (arm64-v8a). Not a public release."
+        else
+          TAG="v$VERSION"
+          echo "Publishing $APK as release $TAG"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Tartarus Portal $TAG" --notes "Debug build (arm64-v8a). Based On PattNG By Patterniha."
+        fi
         gh release upload "$TAG" "$APK" --clobber
         gh release view "$TAG" --json url --jq .url
 

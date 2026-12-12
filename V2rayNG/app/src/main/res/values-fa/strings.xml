@@ -880,4 +880,18 @@
     <string name="action_more">بیشتر</string>
     <string name="action_clear">پاک کردن</string>
     <string name="connection_connected_tv">متصل است</string>
+    <string name="tartarus_tab_foxy">Foxy</string>
+    <string name="tartarus_foxy_title">Foxy — فایرفاکس VPN (تستی)</string>
+    <string name="tartarus_foxy_hint">با اکانت فایرفاکس خودت وارد شو. موزیلا به هر اکانت ماهی ۵۰ گیگ ترافیک رایگان می‌دهد.</string>
+    <string name="tartarus_foxy_email">ایمیل اکانت فایرفاکس</string>
+    <string name="tartarus_foxy_password">رمز عبور</string>
+    <string name="tartarus_foxy_sign_in">ورود</string>
+    <string name="tartarus_foxy_signing_in">در حال ورود…</string>
+    <string name="tartarus_foxy_code">کد تأیید</string>
+    <string name="tartarus_foxy_submit_code">ثبت کد</string>
+    <string name="tartarus_foxy_connect">اتصال / قطع</string>
+    <string name="tartarus_foxy_sign_out">خروج از اکانت</string>
+    <string name="tartarus_foxy_failed">Foxy ناموفق بود</string>
+    <string name="tartarus_foxy_not_installed">هسته‌ی Foxy در این نسخه نیست</string>
+    <string name="tartarus_foxy_credit">هسته‌ی Foxy: arman-vpn-client ساخته‌ی armanlife (GPL-3.0). کلاینت غیررسمی؛ ساخته یا تأییدشده‌ی موزیلا نیست.</string>
 </resources>

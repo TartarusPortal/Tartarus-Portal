@@ -260,6 +260,8 @@ dependencies {
     // Testing Libraries
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
+    // TartarusFoxy parsers use org.json; the Android stub throws in unit tests.
+    testImplementation("org.json:json:20250517")
     testRuntimeOnly(libs.junit.platform.launcher)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

@@ -61,6 +61,7 @@ sealed interface MainAction {
      * selected FreeGate server and the OpenVPN state.
      */
     data object ToggleFreeGate : MainAction
+    data object ToggleFoxy : MainAction
     data object TestCurrentServer : MainAction
     data object TestAllServers : MainAction
     data object TestRealAllServers : MainAction

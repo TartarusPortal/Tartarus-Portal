@@ -70,6 +70,7 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.handler.TartarusDiagnostics
 import com.v2ray.ang.handler.TartarusFreeGate
 import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
+import com.v2ray.ang.handler.TartarusFoxy
 import com.v2ray.ang.handler.TartarusSoftEther
 import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.ui.mobile.main.MainAction
@@ -264,7 +265,7 @@ fun TartarusHomeScreen(
                     onRefresh = { mainViewModel.refreshPanelServers() },
                     onTest = { mainViewModel.testAllFreeServers() }
                 )
-                TAB_MASQUE -> TartarusMasqueTab()
+                TAB_MASQUE -> TartarusFoxyTab(onAction = onAction)
                 TAB_CUSTOM -> TartarusCustomTab(
                     rows = customState.rows,
                     selectedGuid = uiState.selectedGuid,
@@ -321,6 +322,7 @@ fun TartarusHomeScreen(
                             isSoftEtherActive -> onAction(MainAction.ToggleFreeGate)
                             uiState.isRunning -> onAction(MainAction.ToggleService)
                             selectedTab == TAB_FREEGATE -> onAction(MainAction.ToggleFreeGate)
+                            selectedTab == TAB_MASQUE -> onAction(MainAction.ToggleFoxy)
                             else -> onAction(MainAction.ToggleService)
                         }
                     }
@@ -568,7 +570,7 @@ private fun TartarusBottomNav(
         if (showMasqueTab) {
             TartarusNavItem(
                 tab = TAB_MASQUE,
-                labelRes = R.string.tartarus_tab_masque,
+                labelRes = R.string.tartarus_tab_foxy,
                 iconRes = R.drawable.ic_lock_24dp,
                 selectedTab = selectedTab,
                 onSelect = onSelect
@@ -1360,27 +1362,145 @@ private fun TartarusSettingsRow(
 }
 
 /**
- * Masque tab (placeholder): a short note only. The floating button is
- * the connect control now, so this tab must not show a second, no-op
- * connect button. WARP registration and the Masque connect flow are a
- * separate next step.
+ * Foxy tab (TEST build, foxy-test branch): Firefox VPN via the
+ * arman-vpn-client core. Replaces the Masque placeholder in this test
+ * build; the panel show_masque toggle still gates the tab. Each user
+ * signs in with their own Firefox account (50 GB/month free quota);
+ * the core persists the session, the app never stores the password.
+ * Connect goes through MainAction.ToggleFoxy (Xray SOCKS outbound to
+ * the fxcore process).
  */
 @Composable
-private fun TartarusMasqueTab() {
+private fun TartarusFoxyTab(onAction: (MainAction) -> Unit) {
+    val context = LocalContext.current
+    val foxyState by TartarusFoxy.state.collectAsStateWithLifecycle()
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(Unit) { TartarusFoxy.ensureCore(context) }
+
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = stringResource(R.string.tartarus_masque_soon),
-            color = TartarusMuted,
-            fontSize = 15.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 32.dp)
+            text = stringResource(R.string.tartarus_foxy_title),
+            color = TartarusNavy,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center
         )
+        Text(
+            text = stringResource(R.string.tartarus_foxy_hint),
+            color = TartarusMuted,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center
+        )
+        when (val state = foxyState) {
+            is TartarusFoxy.FoxyState.Ready -> {
+                Text(
+                    text = state.email,
+                    color = TartarusNavy,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (state.quotaText.isNotBlank()) {
+                    Text(text = state.quotaText, color = TartarusMuted, fontSize = 14.sp)
+                }
+                TextButton(onClick = { onAction(MainAction.ToggleFoxy) }) {
+                    Text(stringResource(R.string.tartarus_foxy_connect))
+                }
+                TextButton(onClick = { TartarusFoxy.signOut() }) {
+                    Text(stringResource(R.string.tartarus_foxy_sign_out))
+                }
+            }
+            is TartarusFoxy.FoxyState.NeedCode -> {
+                if (state.message.isNotBlank()) {
+                    Text(text = state.message, color = TartarusMuted, fontSize = 14.sp)
+                }
+                TextField(
+                    value = code,
+                    onValueChange = { code = it },
+                    label = { Text(stringResource(R.string.tartarus_foxy_code)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TextButton(
+                    onClick = { TartarusFoxy.submitCode(state.signInId, code) },
+                    enabled = code.isNotBlank()
+                ) {
+                    Text(stringResource(R.string.tartarus_foxy_submit_code))
+                }
+            }
+            is TartarusFoxy.FoxyState.SigningIn -> Text(
+                text = stringResource(R.string.tartarus_foxy_signing_in) +
+                    if (state.message.isNotBlank()) " · ${state.message}" else "",
+                color = TartarusMuted,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center
+            )
+            is TartarusFoxy.FoxyState.Failed -> {
+                Text(
+                    text = stringResource(R.string.tartarus_foxy_failed) + " · ${state.detail}",
+                    color = TartarusMuted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center
+                )
+                FoxySignInForm(
+                    email = email, password = password,
+                    onEmail = { email = it }, onPassword = { password = it },
+                    onSignIn = { TartarusFoxy.signIn(email, password) }
+                )
+            }
+            else -> FoxySignInForm(
+                email = email, password = password,
+                onEmail = { email = it }, onPassword = { password = it },
+                onSignIn = { TartarusFoxy.signIn(email, password) }
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.tartarus_foxy_credit),
+            color = TartarusMuted,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun FoxySignInForm(
+    email: String,
+    password: String,
+    onEmail: (String) -> Unit,
+    onPassword: (String) -> Unit,
+    onSignIn: () -> Unit
+) {
+    TextField(
+        value = email,
+        onValueChange = onEmail,
+        label = { Text(stringResource(R.string.tartarus_foxy_email)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    TextField(
+        value = password,
+        onValueChange = onPassword,
+        label = { Text(stringResource(R.string.tartarus_foxy_password)) },
+        singleLine = true,
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth()
+    )
+    TextButton(
+        onClick = onSignIn,
+        enabled = email.isNotBlank() && password.isNotBlank()
+    ) {
+        Text(stringResource(R.string.tartarus_foxy_sign_in))
     }
 }
 
