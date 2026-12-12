@@ -86,7 +86,7 @@ object TartarusChain {
         return try {
             val ss = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
             serverSocket = ss
-            LogUtil.i(
+            LogUtil.w(
                 AppConfig.TAG,
                 "TartarusChain: forwarder 127.0.0.1:${ss.localPort} -> socks 127.0.0.1:$socksPort -> $targetHost:$targetPort"
             )
@@ -132,15 +132,21 @@ object TartarusChain {
         try {
             upstream = socks5Connect(socksPort, targetHost, targetPort)
             openSockets.add(upstream)
-            LogUtil.i(AppConfig.TAG, "TartarusChain: relay established to $targetHost:$targetPort via socks $socksPort")
+            LogUtil.w(AppConfig.TAG, "TartarusChain: relay established to $targetHost:$targetPort via socks $socksPort")
             val up = upstream
+            val down = java.util.concurrent.atomic.AtomicLong(0)
             val t = thread(name = "tartarus-chain-pump", isDaemon = true) {
-                pump(up.getInputStream(), client.getOutputStream())
-                closeQuietly(client)
+                pump(up.getInputStream(), client.getOutputStream(), down)
+                try { client.shutdownOutput() } catch (_: Exception) {}
             }
-            pump(client.getInputStream(), up.getOutputStream())
-            closeQuietly(up)
+            val upCount = java.util.concurrent.atomic.AtomicLong(0)
+            pump(client.getInputStream(), up.getOutputStream(), upCount)
+            try { up.shutdownOutput() } catch (_: Exception) {}
             t.join(2_000)
+            LogUtil.w(
+                AppConfig.TAG,
+                "TartarusChain: relay closed up=${upCount.get()}B down=${down.get()}B"
+            )
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "TartarusChain: relay to $targetHost:$targetPort failed (transport down?)", e)
         } finally {
@@ -151,7 +157,11 @@ object TartarusChain {
         }
     }
 
-    private fun pump(input: InputStream, output: OutputStream) {
+    private fun pump(
+        input: InputStream,
+        output: OutputStream,
+        counter: java.util.concurrent.atomic.AtomicLong? = null,
+    ) {
         val buf = ByteArray(16 * 1024)
         try {
             while (true) {
@@ -159,6 +169,7 @@ object TartarusChain {
                 if (n < 0) break
                 output.write(buf, 0, n)
                 output.flush()
+                counter?.addAndGet(n.toLong())
             }
         } catch (_: Exception) {
             // Peer closed; the other pump ends via socket close.
@@ -185,17 +196,37 @@ object TartarusChain {
         socket.soTimeout = 15_000
         val out = socket.getOutputStream()
         val input = socket.getInputStream()
-        out.write(byteArrayOf(0x05, 0x01, 0x00)) // VER, NMETHODS=1, NO-AUTH
+        // Offer NO-AUTH and USER/PASS: the local SOCKS inbound requires
+        // password auth when the user set SOCKS credentials in
+        // Settings (CoreConfigManager), and refusing that was a silent
+        // chain EOF (2026-12-13 phone log). Credentials are read from
+        // SettingsManager and never logged.
+        out.write(byteArrayOf(0x05, 0x02, 0x00, 0x02))
         out.flush()
         val greeting = readFully(input, 2)
-        require(greeting[0].toInt() == 0x05 && greeting[1].toInt() == 0x00) {
-            "socks5 greeting refused"
+        require(greeting[0].toInt() == 0x05) { "socks5 bad version=${greeting[0].toInt()}" }
+        when (greeting[1].toInt() and 0xFF) {
+            0x00 -> Unit // no auth
+            0x02 -> {
+                val user = SettingsManager.getSocksUsername()
+                val pass = SettingsManager.getSocksPassword()
+                require(user != null && pass != null) { "socks5 auth required but no credentials set" }
+                out.write(socks5AuthRequest(user, pass))
+                out.flush()
+                val authReply = readFully(input, 2)
+                require(authReply[1].toInt() == 0x00) {
+                    "socks5 auth refused status=${authReply[1].toInt()}"
+                }
+            }
+            else -> throw IllegalStateException(
+                "socks5 greeting refused method=${greeting[1].toInt() and 0xFF}"
+            )
         }
         out.write(socks5ConnectRequest(targetHost, targetPort))
         out.flush()
         val head = readFully(input, 4)
         require(head[0].toInt() == 0x05 && head[1].toInt() == 0x00) {
-            "socks5 connect refused rep=${head[1].toInt()}"
+            "socks5 connect refused rep=${head[1].toInt() and 0xFF}"
         }
         // Consume BND.ADDR + BND.PORT per ATYP.
         val addrLen = when (head[3].toInt()) {
@@ -230,6 +261,47 @@ object TartarusChain {
         return buf
     }
 
+    /** RFC 1929 username/password subnegotiation bytes. Pure, unit-tested. */
+    internal fun socks5AuthRequest(user: String, pass: String): ByteArray {
+        val u = user.toByteArray(Charsets.UTF_8)
+        val p = pass.toByteArray(Charsets.UTF_8)
+        require(u.size in 1..255 && p.size in 1..255) { "socks5 credential too long" }
+        return byteArrayOf(0x01, u.size.toByte()) + u + byteArrayOf(p.size.toByte()) + p
+    }
+
+    /**
+     * Real readiness probe: full SOCKS5 CONNECT through the transport
+     * to the actual chain target, retried until [timeoutMs]. A bare
+     * TCP accept (the old waitForSocks) passes on a dying previous
+     * core instance and before the outbound can dial, which surfaced
+     * as SoftEther TLS unexpected-EOF ~1s in (2026-12-13). The probe
+     * socket is closed immediately; SoftEther then dials for real.
+     * Blocking; call off the main thread.
+     */
+    fun probeTarget(socksPort: Int, targetHost: String, targetPort: Int, timeoutMs: Long = 45_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var attempt = 0
+        while (System.currentTimeMillis() < deadline) {
+            attempt++
+            try {
+                socks5Connect(socksPort, targetHost, targetPort).use { }
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "TartarusChain: probe ok attempt=$attempt socks=$socksPort targetPort=$targetPort"
+                )
+                return true
+            } catch (e: Exception) {
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "TartarusChain: probe attempt=$attempt failed: ${e.message}"
+                )
+                Thread.sleep(1_500)
+            }
+        }
+        LogUtil.e(AppConfig.TAG, "TartarusChain: probe never succeeded socks=$socksPort")
+        return false
+    }
+
     /**
      * Waits until 127.0.0.1:[port] accepts a TCP connection (the
      * transport SOCKS is up) or [timeoutMs] passes. Blocking; call off
@@ -240,7 +312,7 @@ object TartarusChain {
         while (System.currentTimeMillis() < deadline) {
             try {
                 Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 1_000) }
-                LogUtil.i(AppConfig.TAG, "TartarusChain: transport socks 127.0.0.1:$port is up")
+                LogUtil.w(AppConfig.TAG, "TartarusChain: transport socks 127.0.0.1:$port is up")
                 return true
             } catch (_: Exception) {
                 Thread.sleep(500)

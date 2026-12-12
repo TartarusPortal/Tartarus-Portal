@@ -65,7 +65,11 @@ object TartarusDiagnostics {
         "foxy",
         "masque",
         "gool",
-        "warp"
+        "warp",
+        // Chain forwarder lines (also at WARN: LogUtil default level
+        // is warning, so INFO chain lines never reached logcat).
+        "tartaruschain",
+        "socks5"
     )
 
     /**

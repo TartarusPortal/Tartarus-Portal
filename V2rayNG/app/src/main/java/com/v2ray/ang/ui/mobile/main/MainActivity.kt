@@ -330,7 +330,9 @@ open class MainActivity : HelperBaseComponentActivity() {
             toast(R.string.tartarus_softether_not_installed)
             return
         }
-        val host = TartarusPanelSync.freeServerRemote(server)?.first
+        val remote = TartarusPanelSync.freeServerRemote(server)
+        val host = remote?.first
+        val targetPort = remote?.second ?: 443
         if (host.isNullOrBlank()) {
             toast(R.string.tartarus_chain_no_server)
             return
@@ -358,12 +360,12 @@ open class MainActivity : HelperBaseComponentActivity() {
         chainActive = true
         chainSavedMode = MmkvManager.decodeSettingsString(AppConfig.PREF_MODE)
         MmkvManager.encodeSettings(AppConfig.PREF_MODE, "Proxy only")
-        LogUtil.i(AppConfig.TAG, "TartarusChain: starting $mode transport (proxy-only) for ${server.name}")
+        LogUtil.w(AppConfig.TAG, "TartarusChain: starting $mode transport (proxy-only) for ${server.name}")
         LauncherManager.startService(this)
 
         val socksPort = SettingsManager.getSocksPort()
         Thread {
-            val up = TartarusChain.waitForSocks(socksPort, 45_000)
+            val up = TartarusChain.probeTarget(socksPort, host, targetPort, 45_000)
             runOnUiThread {
                 if (!chainActive) return@runOnUiThread
                 if (!up) {
@@ -371,7 +373,7 @@ open class MainActivity : HelperBaseComponentActivity() {
                     stopChain()
                     return@runOnUiThread
                 }
-                val forwarderPort = TartarusChain.startForwarder(host, 443, socksPort)
+                val forwarderPort = TartarusChain.startForwarder(host, targetPort, socksPort)
                 if (forwarderPort < 0) {
                     toast(R.string.tartarus_chain_transport_failed)
                     stopChain()
@@ -403,7 +405,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         chainSavedMode?.let { MmkvManager.encodeSettings(AppConfig.PREF_MODE, it) }
         chainSavedMode = null
         mainViewModel.onAction(MainAction.RefreshServiceState)
-        LogUtil.i(AppConfig.TAG, "TartarusChain: stopped, mode restored")
+        LogUtil.w(AppConfig.TAG, "TartarusChain: stopped, mode restored")
     }
 
     /** The selected FreeGate server, or the first one when nothing is selected yet. */

@@ -39,6 +39,18 @@ class TartarusChainTest {
     }
 
     @Test
+    fun socks5AuthRequestIsRfc1929() {
+        val req = TartarusChain.socks5AuthRequest("user", "pass")
+        assertArrayEquals(
+            byteArrayOf(0x01, 4) + "user".toByteArray() + byteArrayOf(4) + "pass".toByteArray(),
+            req,
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            TartarusChain.socks5AuthRequest("", "pass")
+        }
+    }
+
+    @Test
     fun chainConfigDialsForwarderAndExcludesApp() {
         val server = TartarusPanelSync.FreeServer(
             id = "s", name = "JP", country = "Japan", countryCode = "JP",

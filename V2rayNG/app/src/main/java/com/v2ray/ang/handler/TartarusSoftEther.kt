@@ -346,7 +346,7 @@ object TartarusSoftEther {
         }
         return try {
             val config = if (chainPort != null) {
-                LogUtil.i(AppConfig.TAG, "TartarusChain: SoftEther dialing forwarder 127.0.0.1:$chainPort (exit ${server.name})")
+                LogUtil.w(AppConfig.TAG, "TartarusChain: SoftEther dialing forwarder 127.0.0.1:$chainPort (exit ${server.name})")
                 buildConnectionConfig(
                     server, "127.0.0.1",
                     port = chainPort,
