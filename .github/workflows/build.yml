@@ -306,6 +306,26 @@ jobs:
         fileName: 'libv2ray.aar'
         out-file-path: V2rayNG/app/libs/
 
+    # PRIVATE TEST ONLY (foxy-test): swap in mirage-sni libgojni if parent
+    # provided MIRAGE_LIBGOJNI_URL secret (private hosting) — never on my-releases.
+    - name: Stage mirage-sni core (private test)
+      if: github.ref == 'refs/heads/foxy-test'
+      env:
+        MIRAGE_LIBGOJNI_URL: ${{ secrets.MIRAGE_LIBGOJNI_URL }}
+      run: |
+        if [ -z "$MIRAGE_LIBGOJNI_URL" ]; then echo "no mirage core URL, skipping"; exit 0; fi
+        curl -fsSL -o /tmp/libgojni.so "$MIRAGE_LIBGOJNI_URL"
+        echo "635f8de860ad2a423aee571ecec26a11ad76a4adce312037557823d5bca4274e  /tmp/libgojni.so" | sha256sum -c -
+        python3 - <<'PY'
+        import zipfile, shutil
+        src='V2rayNG/app/libs/libv2ray.aar'; dst='/tmp/libv2ray.aar'
+        zin=zipfile.ZipFile(src); zout=zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED)
+        for i in zin.infolist():
+            data=open('/tmp/libgojni.so','rb').read() if i.filename=='jni/arm64-v8a/libgojni.so' else zin.read(i.filename)
+            zout.writestr(i, data)
+        zout.close(); shutil.move(dst, src); print('mirage libgojni staged')
+        PY
+
     - name: Setup Java
       uses: actions/setup-java@v6
       with:

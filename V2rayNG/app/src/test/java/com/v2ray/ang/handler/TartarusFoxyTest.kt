@@ -31,7 +31,7 @@ class TartarusFoxyTest {
         val parsed = TartarusFoxy.parseSignIn(
             JSONObject("""{"id":"s1","step":"need_code","message":"enter code"}""")
         )
-        assertEquals(listOf("s1", "need_code", "enter code", ""), parsed)
+        assertEquals(listOf("s1", "need_code", "enter code", "", ""), parsed)
     }
 
     @Test
@@ -46,7 +46,7 @@ class TartarusFoxyTest {
         assertEquals(TartarusFoxy.StepAction.NeedInput, TartarusFoxy.stepAction("need_email_code"))
         assertEquals(TartarusFoxy.StepAction.NeedInput, TartarusFoxy.stepAction("need_totp"))
         assertEquals(TartarusFoxy.StepAction.NeedInput, TartarusFoxy.stepAction("need_unblock_code"))
-        assertEquals(TartarusFoxy.StepAction.Unsupported, TartarusFoxy.stepAction("need_captcha"))
+        assertEquals(TartarusFoxy.StepAction.NeedInput, TartarusFoxy.stepAction("need_captcha"))
         assertEquals(TartarusFoxy.StepAction.Unsupported, TartarusFoxy.stepAction("need_email_link"))
         assertEquals(TartarusFoxy.StepAction.Done, TartarusFoxy.stepAction("done"))
         assertEquals(TartarusFoxy.StepAction.Failed, TartarusFoxy.stepAction("failed"))
@@ -62,6 +62,18 @@ class TartarusFoxyTest {
             )
         )
         assertEquals("DNS did not answer (dns)", parsed?.get(3))
+    }
+
+    @Test
+    fun parseSignIn_captchaImage() {
+        val parsed = TartarusFoxy.parseSignIn(
+            JSONObject(
+                "{\"id\":\"s1\",\"step\":\"need_captcha\",\"message\":\"type it\"," +
+                    "\"captcha\":\"data:image/png;base64,AAAA\"}"
+            )
+        )
+        assertEquals("need_captcha", parsed?.get(1))
+        assertEquals("data:image/png;base64,AAAA", parsed?.get(4))
     }
 
     @Test

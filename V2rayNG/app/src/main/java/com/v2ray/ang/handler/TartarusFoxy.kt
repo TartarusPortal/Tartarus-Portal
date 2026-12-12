@@ -51,12 +51,13 @@ object TartarusFoxy {
     internal enum class StepAction { Working, NeedInput, Unsupported, Done, Failed, Unknown }
 
     /** Maps an upstream core sign-in step (signin_flow.go) to UI action.
-     * need_captcha / need_email_link cannot be answered with a code
-     * field, so they fail loudly instead of hanging. */
+     * need_captcha is answered like a code, with the core's CAPTCHA
+     * image shown above the field (Arman shows it the same way);
+     * need_email_link cannot be answered in-app. */
     internal fun stepAction(step: String): StepAction = when (step) {
         "working" -> StepAction.Working
-        "need_email_code", "need_totp", "need_unblock_code" -> StepAction.NeedInput
-        "need_captcha", "need_email_link" -> StepAction.Unsupported
+        "need_email_code", "need_totp", "need_unblock_code", "need_captcha" -> StepAction.NeedInput
+        "need_email_link" -> StepAction.Unsupported
         "done" -> StepAction.Done
         "failed", "cancelled" -> StepAction.Failed
         else -> StepAction.Unknown
@@ -117,7 +118,7 @@ object TartarusFoxy {
         data object Starting : FoxyState
         data class NeedsSignIn(val accountEmail: String = "") : FoxyState
         data class SigningIn(val step: String, val message: String = "") : FoxyState
-        data class NeedCode(val signInId: String, val step: String, val message: String = "") : FoxyState
+        data class NeedCode(val signInId: String, val step: String, val message: String = "", val captchaImage: String = "") : FoxyState
         data class Ready(val email: String, val quotaText: String) : FoxyState
         data class Failed(val detail: String, val diagnostics: String = "") : FoxyState
     }
@@ -222,7 +223,15 @@ object TartarusFoxy {
             _state.value = FoxyState.SigningIn("working", "Starting")
             // Route through the connected profile's SOCKS inbound when
             // there is one; clears any stale upstream otherwise.
-            applyUpstream(upstream)
+            if (!applyUpstream(upstream) && upstream != null) {
+                // Never silently fall back to the direct IP: that is
+                // exactly what triggers Mozilla's bot check.
+                _state.value = FoxyState.Failed(
+                    "upstream proxy was not applied by the core; sign-in not started",
+                    diagnostics()
+                )
+                return@launch
+            }
             val body = JSONObject().put("email", email.trim()).put("password", password)
             val resp = call("POST", "/signin", body)
             val signIn = parseSignIn(resp)
@@ -275,11 +284,11 @@ object TartarusFoxy {
     }
 
     /** Sets/clears the core's upstream proxy via its settings API
-     * (GET config, mutate network, PUT back). Best-effort: sign-in
-     * still proceeds direct if the core refuses. */
-    private suspend fun applyUpstream(address: String?) {
-        val settings = call("GET", "/settings") ?: return
-        val config = settings.optJSONObject("config") ?: return
+     * (GET config, mutate network, PUT back, GET to verify the core
+     * kept it). Returns false when the core did not apply it. */
+    private suspend fun applyUpstream(address: String?): Boolean {
+        val settings = call("GET", "/settings") ?: return false
+        val config = settings.optJSONObject("config") ?: return false
         applyUpstreamToConfig(
             config, address,
             SettingsManager.getSocksUsername(),
@@ -288,7 +297,23 @@ object TartarusFoxy {
         val resp = call("PUT", "/settings", JSONObject().put("config", config))
         if (resp?.optBoolean("saved") != true) {
             LogUtil.w(AppConfig.TAG, "TartarusFoxy: upstream proxy not saved")
+            return false
         }
+        val verify = call("GET", "/settings")
+            ?.optJSONObject("config")?.optJSONObject("network") ?: return false
+        val applied = if (address == null) {
+            !verify.optBoolean("upstream_proxy_enabled")
+        } else {
+            verify.optBoolean("upstream_proxy_enabled") &&
+                verify.optString("upstream_proxy") == address
+        }
+        LogUtil.i(
+            AppConfig.TAG,
+            "TartarusFoxy: upstream " +
+                (if (address == null) "cleared" else "set") +
+                " applied=$applied"
+        )
+        return applied
     }
 
     fun signOut() {
@@ -311,7 +336,7 @@ object TartarusFoxy {
                     delay(POLL_MS)
                     continue
                 }
-                val (_, step, message, error) = signIn
+                val (_, step, message, error, captcha) = signIn
                 lastStep = step
                 when (val action = stepAction(step)) {
                     StepAction.Done -> {
@@ -329,7 +354,7 @@ object TartarusFoxy {
                     StepAction.NeedInput -> {
                         // Waiting on the person: stop the working clock,
                         // the core keeps the session 15 minutes.
-                        _state.value = FoxyState.NeedCode(id, step, message)
+                        _state.value = FoxyState.NeedCode(id, step, message, captcha)
                         return@launch
                     }
                     StepAction.Unsupported -> {
@@ -444,7 +469,9 @@ object TartarusFoxy {
         }
     }
 
-    /** Returns (id, step, message, error) or null. */
+    /** Returns (id, step, message, error, captchaImage) or null.
+     * captchaImage is the core view.captcha data:image URI for
+     * need_captcha, empty otherwise. */
     internal fun parseSignIn(resp: JSONObject?): List<String>? {
         val o = resp ?: return null
         val inner = o.optJSONObject("signin") ?: o
@@ -459,7 +486,8 @@ object TartarusFoxy {
                 .let { e ->
                     val code = inner.optString("error_code")
                     if (code.isNotBlank() && e.isNotBlank()) "$e ($code)" else e.ifBlank { code }
-                }
+                },
+            inner.optString("captcha")
         )
     }
 

@@ -887,6 +887,7 @@
     <string name="tartarus_foxy_sign_in">Sign in</string>
     <string name="tartarus_foxy_signing_in">Signing in…</string>
     <string name="tartarus_foxy_code">Verification code</string>
+    <string name="tartarus_foxy_captcha">Characters in the CAPTCHA image</string>
     <string name="tartarus_foxy_submit_code">Submit code</string>
     <string name="tartarus_foxy_connect">Connect / Disconnect</string>
     <string name="tartarus_foxy_sign_out">Sign out</string>
