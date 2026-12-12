@@ -143,7 +143,7 @@ object TartarusFoxy {
                 _state.value = FoxyState.Failed("signin")
                 return@launch
             }
-            pollSignIn(signIn.first)
+            pollSignIn(signIn.first())
         }
     }
 
