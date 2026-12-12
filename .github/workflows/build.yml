@@ -427,7 +427,11 @@ jobs:
         else
           TAG="v$VERSION"
           echo "Publishing $APK as release $TAG"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Tartarus Portal $TAG" --notes "Debug build (arm64-v8a). Based On PattNG By Patterniha."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Tartarus Portal $TAG" --notes-file RELEASE_NOTES.md --prerelease=false --draft=false
+          else
+            gh release create "$TAG" --title "Tartarus Portal $TAG" --notes-file RELEASE_NOTES.md
+          fi
         fi
         gh release upload "$TAG" "$APK" --clobber
         gh release view "$TAG" --json url --jq .url

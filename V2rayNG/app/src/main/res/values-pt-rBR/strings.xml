@@ -908,4 +908,11 @@
     <string name="tartarus_masque_timeout">Masque did not connect in 2 minutes — open Diagnostics in the Masque tab and send the log</string>
     <string name="tartarus_masque_diagnostics">Diagnostics (core log)</string>
     <string name="tartarus_masque_transport">Transport</string>
+    <string name="tartarus_chain_off">Chain: Off</string>
+    <string name="tartarus_chain_via_server">Chain: Server » FreeGate</string>
+    <string name="tartarus_chain_via_aether">Chain: Aether » FreeGate</string>
+    <string name="tartarus_chain_hint">Transport connects first, FreeGate exits. Pick the transport server in Servers first.</string>
+    <string name="tartarus_chain_pick_server">Pick a server in the Servers tab first</string>
+    <string name="tartarus_chain_no_server">FreeGate server has no address</string>
+    <string name="tartarus_chain_transport_failed">Chain transport did not connect</string>
 </resources>

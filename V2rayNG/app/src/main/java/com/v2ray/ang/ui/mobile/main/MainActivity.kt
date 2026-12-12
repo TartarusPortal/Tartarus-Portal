@@ -18,8 +18,10 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.PermissionType
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.extension.toastSuccess
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.handler.TartarusChain
 import com.v2ray.ang.handler.TartarusFoxy
 import com.v2ray.ang.handler.TartarusMasque
 import com.v2ray.ang.handler.TartarusOpenVpn
@@ -240,6 +242,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         } else {
             // One engine at a time: an Xray start must stop SoftEther
             // and OpenVPN first, or the tunnels would fight over the TUN.
+            stopChain()
             if (TartarusSoftEther.isRunning) TartarusSoftEther.disconnect(this)
             if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
             if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
@@ -256,9 +259,22 @@ open class MainActivity : HelperBaseComponentActivity() {
      * the ViewModel here (not kept in a field), so a recreation during
      * the permission dialog loses nothing.
      */
+    // CHAIN (1.0.16 test): true while a chain (transport proxy-only +
+    // forwarder + SoftEther TUN) is up or starting; [chainSavedMode]
+    // is the user's PREF_MODE to restore when the chain stops, since
+    // the transport must run proxy-only regardless of their setting.
+    private var chainActive = false
+    private var chainSavedMode: String? = null
+
     private fun handleFreeGateToggle() {
-        if (TartarusSoftEther.isRunning) {
+        if (TartarusSoftEther.isRunning || chainActive) {
+            stopChain()
             TartarusSoftEther.disconnect(this)
+            return
+        }
+        val chainMode = TartarusChain.mode()
+        if (chainMode != TartarusChain.Mode.OFF) {
+            startChain(chainMode)
             return
         }
         val server = selectedFreeGateServer() ?: run {
@@ -287,7 +303,107 @@ open class MainActivity : HelperBaseComponentActivity() {
         // notification; without it the module falls back to the
         // reference app's activity class, which does not exist here.
         SoftEtherVpnService.notificationTargetActivity = MainActivity::class.java
-        TartarusSoftEther.connect(this, server)
+        // CHAIN: resuming after the VPN-permission dialog dials the
+        // forwarder, not the FreeGate host directly.
+        TartarusSoftEther.connect(this, server, chainPort = pendingChainPort)
+        pendingChainPort = null
+    }
+
+    /**
+     * CHAIN (1.0.16 test): transport » SoftEther/FreeGate.
+     *
+     * Order is the whole design (engines must not interfere):
+     * 1. Transport profile (selected Servers profile, or Aether gool)
+     *    starts in PROXY-ONLY mode — Xray core, no TUN, SOCKS loopback.
+     * 2. Wait for its SOCKS, start the TartarusChain forwarder
+     *    (127.0.0.1:ephemeral » SOCKS » FreeGate host:443).
+     * 3. SoftEther dials the forwarder and alone owns the TUN, with
+     *    this app excluded so transport sockets bypass the TUN.
+     * Any failure tears the whole chain down — never a direct fallback.
+     */
+    private fun startChain(mode: TartarusChain.Mode) {
+        val server = selectedFreeGateServer() ?: run {
+            toast(R.string.title_file_chooser)
+            return
+        }
+        if (!TartarusSoftEther.isEngineAvailable) {
+            toast(R.string.tartarus_softether_not_installed)
+            return
+        }
+        val host = TartarusPanelSync.freeServerRemote(server)?.first
+        if (host.isNullOrBlank()) {
+            toast(R.string.tartarus_chain_no_server)
+            return
+        }
+        when (mode) {
+            TartarusChain.Mode.VIA_AETHER -> {
+                TartarusMasque.ensureProfile(null)
+                mainViewModel.onAction(MainAction.RefreshGroups)
+            }
+            TartarusChain.Mode.VIA_SERVER -> {
+                val guid = mainViewModel.uiState.value.selectedGuid
+                if (guid.isNullOrEmpty() || guid == TartarusMasque.PROFILE_GUID ||
+                    guid == TartarusFoxy.PROFILE_GUID
+                ) {
+                    toast(R.string.tartarus_chain_pick_server)
+                    return
+                }
+            }
+            TartarusChain.Mode.OFF -> return
+        }
+        if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
+        if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
+        if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
+
+        chainActive = true
+        chainSavedMode = MmkvManager.decodeSettingsString(AppConfig.PREF_MODE)
+        MmkvManager.encodeSettings(AppConfig.PREF_MODE, "Proxy only")
+        LogUtil.i(AppConfig.TAG, "TartarusChain: starting $mode transport (proxy-only) for ${server.name}")
+        LauncherManager.startService(this)
+
+        val socksPort = SettingsManager.getSocksPort()
+        Thread {
+            val up = TartarusChain.waitForSocks(socksPort, 45_000)
+            runOnUiThread {
+                if (!chainActive) return@runOnUiThread
+                if (!up) {
+                    toast(R.string.tartarus_chain_transport_failed)
+                    stopChain()
+                    return@runOnUiThread
+                }
+                val forwarderPort = TartarusChain.startForwarder(host, 443, socksPort)
+                if (forwarderPort < 0) {
+                    toast(R.string.tartarus_chain_transport_failed)
+                    stopChain()
+                    return@runOnUiThread
+                }
+                val intent = VpnService.prepare(this)
+                if (intent == null) {
+                    SoftEtherVpnService.notificationTargetActivity = MainActivity::class.java
+                    TartarusSoftEther.connect(this, server, chainPort = forwarderPort)
+                } else {
+                    // Permission dialog: resume via startFreeGateVpn,
+                    // which re-reads the chain forwarder below.
+                    pendingChainPort = forwarderPort
+                    requestVpnPermissionForFreeGate.launch(intent)
+                }
+            }
+        }.start()
+    }
+
+    private var pendingChainPort: Int? = null
+
+    /** CHAIN teardown, reverse order: forwarder, transport, mode restore. */
+    private fun stopChain() {
+        if (!chainActive && !TartarusChain.isForwarderRunning) return
+        chainActive = false
+        pendingChainPort = null
+        TartarusChain.stopForwarder()
+        LauncherManager.stopService(this)
+        chainSavedMode?.let { MmkvManager.encodeSettings(AppConfig.PREF_MODE, it) }
+        chainSavedMode = null
+        mainViewModel.onAction(MainAction.RefreshServiceState)
+        LogUtil.i(AppConfig.TAG, "TartarusChain: stopped, mode restored")
     }
 
     /** The selected FreeGate server, or the first one when nothing is selected yet. */
@@ -316,6 +432,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             toast(R.string.tartarus_foxy_not_installed)
             return
         }
+        stopChain()
         if (TartarusSoftEther.isRunning) TartarusSoftEther.disconnect(this)
         if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
         if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
@@ -339,6 +456,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             mainViewModel.onAction(MainAction.RefreshServiceState)
             return
         }
+        stopChain()
         if (TartarusSoftEther.isRunning) TartarusSoftEther.disconnect(this)
         if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
         if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()

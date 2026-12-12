@@ -73,6 +73,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.handler.TartarusChain
 import com.v2ray.ang.handler.TartarusDiagnostics
 import com.v2ray.ang.handler.TartarusFreeGate
 import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
@@ -934,6 +935,52 @@ private fun TartarusFreeGateTab(
                     onClick = { regionOrdinal = entry.ordinal }
                 )
             }
+        }
+
+        // CHAIN (1.0.16 test): transport » SoftEther. Off = direct
+        // FreeGate; Via server = selected Servers profile first;
+        // Via Aether = Aether gool first. Exit stays the FreeGate
+        // country either way.
+        var chainModeName by rememberSaveable { mutableStateOf(TartarusChain.mode().name) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TartarusChip(
+                labelRes = R.string.tartarus_chain_off,
+                selected = chainModeName == TartarusChain.Mode.OFF.name,
+                onClick = {
+                    chainModeName = TartarusChain.Mode.OFF.name
+                    TartarusChain.setMode(TartarusChain.Mode.OFF)
+                }
+            )
+            TartarusChip(
+                labelRes = R.string.tartarus_chain_via_server,
+                selected = chainModeName == TartarusChain.Mode.VIA_SERVER.name,
+                onClick = {
+                    chainModeName = TartarusChain.Mode.VIA_SERVER.name
+                    TartarusChain.setMode(TartarusChain.Mode.VIA_SERVER)
+                }
+            )
+            TartarusChip(
+                labelRes = R.string.tartarus_chain_via_aether,
+                selected = chainModeName == TartarusChain.Mode.VIA_AETHER.name,
+                onClick = {
+                    chainModeName = TartarusChain.Mode.VIA_AETHER.name
+                    TartarusChain.setMode(TartarusChain.Mode.VIA_AETHER)
+                }
+            )
+        }
+        if (chainModeName != TartarusChain.Mode.OFF.name) {
+            Text(
+                text = stringResource(R.string.tartarus_chain_hint),
+                color = TartarusMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp)
+            )
         }
 
         Row(

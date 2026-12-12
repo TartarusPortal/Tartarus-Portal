@@ -909,4 +909,11 @@
     <string name="tartarus_masque_timeout">Masque در ۲ دقیقه وصل نشد — از تب Masque بخش تشخیص را باز کن و لاگ را بفرست</string>
     <string name="tartarus_masque_diagnostics">تشخیص (لاگ هسته)</string>
     <string name="tartarus_masque_transport">ترنسپورت</string>
+    <string name="tartarus_chain_off">زنجیره: خاموش</string>
+    <string name="tartarus_chain_via_server">زنجیره: سرور » FreeGate</string>
+    <string name="tartarus_chain_via_aether">زنجیره: Aether » FreeGate</string>
+    <string name="tartarus_chain_hint">اول مسیر وصل می‌شود، خروجی FreeGate است. سرور مسیر را اول در Servers انتخاب کن.</string>
+    <string name="tartarus_chain_pick_server">اول یک سرور در تب Servers انتخاب کن</string>
+    <string name="tartarus_chain_no_server">سرور FreeGate آدرس ندارد</string>
+    <string name="tartarus_chain_transport_failed">مسیر زنجیره وصل نشد</string>
 </resources>
