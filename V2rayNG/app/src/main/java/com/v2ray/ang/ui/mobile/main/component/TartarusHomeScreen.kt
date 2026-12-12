@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FloatingActionButton
@@ -1519,14 +1520,23 @@ private fun TartarusFoxyTab(onAction: (MainAction) -> Unit) {
                 ) {
                     Text(stringResource(R.string.tartarus_foxy_submit_code))
                 }
+                TextButton(onClick = { TartarusFoxy.cancelSignIn(context) }) {
+                    Text(stringResource(R.string.tartarus_foxy_cancel))
+                }
             }
-            is TartarusFoxy.FoxyState.SigningIn -> Text(
-                text = stringResource(R.string.tartarus_foxy_signing_in) +
-                    if (state.message.isNotBlank()) " · ${state.message}" else "",
-                color = TartarusMuted,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center
-            )
+            is TartarusFoxy.FoxyState.SigningIn -> {
+                Text(
+                    text = stringResource(R.string.tartarus_foxy_signing_in) +
+                        " · ${state.step}" +
+                        if (state.message.isNotBlank()) " · ${state.message}" else "",
+                    color = TartarusMuted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center
+                )
+                TextButton(onClick = { TartarusFoxy.cancelSignIn(context) }) {
+                    Text(stringResource(R.string.tartarus_foxy_cancel))
+                }
+            }
             is TartarusFoxy.FoxyState.Failed -> {
                 Text(
                     text = stringResource(R.string.tartarus_foxy_failed) + " · ${state.detail}",
@@ -1534,6 +1544,16 @@ private fun TartarusFoxyTab(onAction: (MainAction) -> Unit) {
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center
                 )
+                if (state.diagnostics.isNotBlank()) {
+                    SelectionContainer {
+                        Text(
+                            text = stringResource(R.string.tartarus_foxy_diagnostics) +
+                                "\n" + state.diagnostics,
+                            color = TartarusMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
                 FoxySignInForm(
                     email = email, password = password,
                     onEmail = { email = it }, onPassword = { password = it },

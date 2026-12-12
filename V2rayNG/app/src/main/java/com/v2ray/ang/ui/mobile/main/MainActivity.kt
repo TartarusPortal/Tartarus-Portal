@@ -320,6 +320,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
         if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
         TartarusFoxy.ensureCore(this)
+        TartarusFoxy.powerOn()
         TartarusFoxy.ensureSocksProfile()
         mainViewModel.onAction(MainAction.RefreshGroups)
         requestServiceStart()

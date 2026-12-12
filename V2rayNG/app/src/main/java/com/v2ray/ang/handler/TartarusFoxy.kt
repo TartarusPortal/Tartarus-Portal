@@ -44,15 +44,32 @@ object TartarusFoxy {
     const val SOCKS_PORT = 1819
     const val PROFILE_GUID = "tartarus-foxy-socks"
     private const val BINARY_NAME = "libfxcore.so"
+    internal const val SIGN_IN_TIMEOUT_MS = 90_000L
+    internal const val UNKNOWN_STEP_GRACE_MS = 10_000L
+    private const val POLL_MS = 1_500L
+
+    internal enum class StepAction { Working, NeedInput, Unsupported, Done, Failed, Unknown }
+
+    /** Maps an upstream core sign-in step (signin_flow.go) to UI action.
+     * need_captcha / need_email_link cannot be answered with a code
+     * field, so they fail loudly instead of hanging. */
+    internal fun stepAction(step: String): StepAction = when (step) {
+        "working" -> StepAction.Working
+        "need_email_code", "need_totp", "need_unblock_code" -> StepAction.NeedInput
+        "need_captcha", "need_email_link" -> StepAction.Unsupported
+        "done" -> StepAction.Done
+        "failed", "cancelled" -> StepAction.Failed
+        else -> StepAction.Unknown
+    }
 
     sealed interface FoxyState {
         data object Idle : FoxyState
         data object Starting : FoxyState
         data class NeedsSignIn(val accountEmail: String = "") : FoxyState
         data class SigningIn(val step: String, val message: String = "") : FoxyState
-        data class NeedCode(val signInId: String, val message: String = "") : FoxyState
+        data class NeedCode(val signInId: String, val step: String, val message: String = "") : FoxyState
         data class Ready(val email: String, val quotaText: String) : FoxyState
-        data class Failed(val detail: String) : FoxyState
+        data class Failed(val detail: String, val diagnostics: String = "") : FoxyState
     }
 
     data class FoxyAccount(
@@ -72,6 +89,18 @@ object TartarusFoxy {
     @Volatile private var apiAddress: String? = null
     @Volatile private var apiToken: String? = null
     private var pollJob: Job? = null
+    @Volatile private var activeSignInId: String? = null
+
+    // fxcore stderr tail for diagnostics (never contains the password:
+    // the core logs email masked and errors only).
+    private val coreLog = ArrayDeque<String>()
+    private fun logCore(line: String) {
+        synchronized(coreLog) {
+            coreLog.addLast(line.take(300))
+            while (coreLog.size > 40) coreLog.removeFirst()
+        }
+    }
+    fun diagnostics(): String = synchronized(coreLog) { coreLog.joinToString("\n") }
 
     val isCoreRunning: Boolean get() = process?.isAlive == true
 
@@ -111,6 +140,7 @@ object TartarusFoxy {
         thread(isDaemon = true, name = "foxy-core-log") {
             runCatching {
                 proc.inputStream.bufferedReader().forEachLine { line ->
+                    logCore(line)
                     if (line.startsWith("FXCORE_READY ")) {
                         apiAddress = line.removePrefix("FXCORE_READY ").trim()
                         apiToken = runCatching {
@@ -136,13 +166,18 @@ object TartarusFoxy {
      * to the local core only and never logged or stored by the app. */
     fun signIn(email: String, password: String) {
         scope.launch {
+            _state.value = FoxyState.SigningIn("working", "Starting")
             val body = JSONObject().put("email", email.trim()).put("password", password)
             val resp = call("POST", "/signin", body)
             val signIn = parseSignIn(resp)
             if (signIn == null) {
-                _state.value = FoxyState.Failed("signin")
+                _state.value = FoxyState.Failed(
+                    resp?.optString("error")?.ifBlank { null } ?: "core did not answer sign-in",
+                    diagnostics()
+                )
                 return@launch
             }
+            activeSignInId = signIn.first()
             pollSignIn(signIn.first())
         }
     }
@@ -150,9 +185,32 @@ object TartarusFoxy {
     /** Submits a 2FA / verification code for a pending sign-in. */
     fun submitCode(signInId: String, code: String) {
         scope.launch {
-            call("POST", "/signin/$signInId", JSONObject().put("value", code.trim()))
+            _state.value = FoxyState.SigningIn("working", "Checking")
+            val resp = call("POST", "/signin/$signInId", JSONObject().put("value", code.trim()))
+            if (resp == null) {
+                _state.value = FoxyState.Failed("core did not answer code", diagnostics())
+                return@launch
+            }
             pollSignIn(signInId)
         }
+    }
+
+    /** Cancels a stuck sign-in: tells the core, then restarts it clean. */
+    fun cancelSignIn(context: Context) {
+        val id = activeSignInId
+        pollJob?.cancel()
+        scope.launch {
+            if (id != null) call("DELETE", "/signin/$id")
+            activeSignInId = null
+            stopCore()
+            ensureCore(context)
+        }
+    }
+
+    /** Turns the core proxy on (it starts Off, like upstream Android,
+     * so sign-in never fights a proxy connect loop with no account). */
+    fun powerOn() {
+        scope.launch { call("POST", "/power", JSONObject().put("on", true)) }
     }
 
     fun signOut() {
@@ -166,31 +224,66 @@ object TartarusFoxy {
     private suspend fun pollSignIn(id: String) {
         pollJob?.cancel()
         pollJob = scope.launch {
-            repeat(120) {
+            val deadline = System.currentTimeMillis() + SIGN_IN_TIMEOUT_MS
+            var unknownSince = 0L
+            var lastStep = "working"
+            while (System.currentTimeMillis() < deadline) {
                 val signIn = parseSignIn(call("GET", "/signin/$id"))
                 if (signIn == null) {
-                    delay(2_000)
-                    return@repeat
+                    delay(POLL_MS)
+                    continue
                 }
                 val (_, step, message, error) = signIn
-                when {
-                    step == "done" -> {
+                lastStep = step
+                when (val action = stepAction(step)) {
+                    StepAction.Done -> {
+                        activeSignInId = null
                         refreshAccountState()
                         return@launch
                     }
-                    step == "failed" || step == "cancelled" -> {
-                        _state.value = FoxyState.Failed(error.ifBlank { step })
+                    StepAction.Failed -> {
+                        activeSignInId = null
+                        _state.value = FoxyState.Failed(
+                            error.ifBlank { message.ifBlank { step } }, diagnostics()
+                        )
                         return@launch
                     }
-                    step.startsWith("need_") -> {
-                        _state.value = FoxyState.NeedCode(id, message)
+                    StepAction.NeedInput -> {
+                        // Waiting on the person: stop the working clock,
+                        // the core keeps the session 15 minutes.
+                        _state.value = FoxyState.NeedCode(id, step, message)
                         return@launch
                     }
-                    else -> _state.value = FoxyState.SigningIn(step, message)
+                    StepAction.Unsupported -> {
+                        activeSignInId = null
+                        _state.value = FoxyState.Failed(
+                            "unsupported step: $step — $message", diagnostics()
+                        )
+                        return@launch
+                    }
+                    StepAction.Working -> {
+                        unknownSince = 0L
+                        _state.value = FoxyState.SigningIn(step, message)
+                    }
+                    StepAction.Unknown -> {
+                        if (unknownSince == 0L) unknownSince = System.currentTimeMillis()
+                        _state.value = FoxyState.SigningIn(step, message)
+                        if (System.currentTimeMillis() - unknownSince > UNKNOWN_STEP_GRACE_MS) {
+                            activeSignInId = null
+                            _state.value = FoxyState.Failed(
+                                "unknown step: $step — $message", diagnostics()
+                            )
+                            return@launch
+                        }
+                    }
                 }
-                delay(2_000)
+                delay(POLL_MS)
             }
-            _state.value = FoxyState.Failed("signin-timeout")
+            activeSignInId = null
+            _state.value = FoxyState.Failed(
+                "sign-in timed out at step '$lastStep' (network to Mozilla?)",
+                diagnostics()
+            )
         }
         pollJob?.join()
     }
@@ -285,6 +378,10 @@ object TartarusFoxy {
             step,
             inner.optString("message"),
             inner.optString("error").ifBlank { o.optString("error") }
+                .let { e ->
+                    val code = inner.optString("error_code")
+                    if (code.isNotBlank() && e.isNotBlank()) "$e ($code)" else e.ifBlank { code }
+                }
         )
     }
 

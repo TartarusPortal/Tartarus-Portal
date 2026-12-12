@@ -900,4 +900,6 @@
     <string name="tartarus_masque_auto">خودکار</string>
     <string name="tartarus_masque_connect">اتصال / قطع اتصال</string>
     <string name="tartarus_masque_credit">هسته‌ی Aether از CluvexStudio (AGPL-3.0). کلاینت غیررسمی؛ ساخته یا تأیید Cloudflare نیست.</string>
+    <string name="tartarus_foxy_cancel">لغو</string>
+    <string name="tartarus_foxy_diagnostics">لاگ هسته (نگه دار تا کپی شود):</string>
 </resources>

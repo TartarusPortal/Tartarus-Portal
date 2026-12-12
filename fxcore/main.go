@@ -112,9 +112,10 @@ func run(dataDir, listen, country, transport string, off bool) error {
 		return err
 	}
 	d.UsePrivateDashboard()
-	if off {
-		d.Off()
-	}
+	// Like upstream Android: proxy stays Off until the app turns it on
+	// via POST /api/power after sign-in. Connecting with no account yet
+	// only spins a retry loop against Mozilla during sign-in.
+	d.Off()
 
 	stop := make(chan struct{}, 1)
 	signals := make(chan os.Signal, 1)
@@ -126,9 +127,6 @@ func run(dataDir, listen, country, transport string, off bool) error {
 	go func() {
 		for i := 0; i < 200; i++ {
 			if addr := d.PrivateDashboardAddress(); addr != "" {
-				if !off {
-					d.Connect()
-				}
 				fmt.Printf("FXCORE_READY %s\n", addr)
 				return
 			}

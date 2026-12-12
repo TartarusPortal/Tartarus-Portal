@@ -900,4 +900,6 @@
     <string name="tartarus_masque_auto">Auto</string>
     <string name="tartarus_masque_connect">Connect / Disconnect</string>
     <string name="tartarus_masque_credit">Aether core by CluvexStudio (AGPL-3.0). Unofficial client; not made or endorsed by Cloudflare.</string>
+    <string name="tartarus_foxy_cancel">Cancel</string>
+    <string name="tartarus_foxy_diagnostics">Core log (tap and hold to copy):</string>
 </resources>

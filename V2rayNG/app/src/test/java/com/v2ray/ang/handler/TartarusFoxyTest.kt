@@ -40,6 +40,35 @@ class TartarusFoxyTest {
     }
 
     @Test
+    fun stepAction_mapsUpstreamSteps() {
+        assertEquals(TartarusFoxy.StepAction.Working, TartarusFoxy.stepAction("working"))
+        assertEquals(TartarusFoxy.StepAction.NeedInput, TartarusFoxy.stepAction("need_email_code"))
+        assertEquals(TartarusFoxy.StepAction.NeedInput, TartarusFoxy.stepAction("need_totp"))
+        assertEquals(TartarusFoxy.StepAction.NeedInput, TartarusFoxy.stepAction("need_unblock_code"))
+        assertEquals(TartarusFoxy.StepAction.Unsupported, TartarusFoxy.stepAction("need_captcha"))
+        assertEquals(TartarusFoxy.StepAction.Unsupported, TartarusFoxy.stepAction("need_email_link"))
+        assertEquals(TartarusFoxy.StepAction.Done, TartarusFoxy.stepAction("done"))
+        assertEquals(TartarusFoxy.StepAction.Failed, TartarusFoxy.stepAction("failed"))
+        assertEquals(TartarusFoxy.StepAction.Unknown, TartarusFoxy.stepAction("need_code"))
+    }
+
+    @Test
+    fun parseSignIn_surfacesErrorCode() {
+        val parsed = TartarusFoxy.parseSignIn(
+            JSONObject(
+                "{\"id\":\"s1\",\"step\":\"failed\",\"message\":\"no\"," +
+                    "\"error\":\"DNS did not answer\",\"error_code\":\"dns\"}"
+            )
+        )
+        assertEquals("DNS did not answer (dns)", parsed?.get(3))
+    }
+
+    @Test
+    fun signInTimeout_isBounded() {
+        assertEquals(90_000L, TartarusFoxy.SIGN_IN_TIMEOUT_MS)
+    }
+
+    @Test
     fun quotaText_blankWithoutLimit() {
         val account = TartarusFoxy.FoxyAccount("a", "e", "active", 0, 0, "")
         assertEquals("", TartarusFoxy.quotaText(account))
