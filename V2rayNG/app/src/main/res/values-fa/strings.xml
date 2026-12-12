@@ -14,6 +14,7 @@
     <string name="tartarus_panel_refreshing">در حال به‌روزرسانی سرورها…</string>
     <string name="tartarus_panel_refresh_failed">به‌روزرسانی سرورها ممکن نشد — سرورهای ذخیره‌شده نمایش داده می‌شوند</string>
     <string name="tartarus_custom_empty_hint">برای افزودن سرور روی + بزنید</string>
+    <string name="tartarus_test_tcp">تست TCP</string>
     <string name="tartarus_test">تست</string>
     <string name="tartarus_masque_soon">مسک به‌زودی می‌آید</string>
     <string name="tartarus_openvpn_not_installed">موتور OpenVPN هنوز در این نسخه نیست</string>
@@ -902,6 +903,8 @@
     <string name="tartarus_masque_credit">هسته‌ی Aether از CluvexStudio (AGPL-3.0). کلاینت غیررسمی؛ ساخته یا تأیید Cloudflare نیست.</string>
     <string name="tartarus_foxy_cancel">لغو</string>
     <string name="tartarus_foxy_diagnostics">لاگ هسته (نگه دار تا کپی شود):</string>
+    <string name="tartarus_foxy_sign_in_tip">نکته: اول به یک سرور از تب Servers وصل شو — ورود از داخل همان اتصال رد می‌شود و چک ربات موزیلا جلویت نمی‌آید.</string>
+    <string name="tartarus_foxy_diagnostics_toggle">Diagnostics</string>
     <string name="tartarus_masque_timeout">Masque در ۲ دقیقه وصل نشد — از تب Masque بخش تشخیص را باز کن و لاگ را بفرست</string>
     <string name="tartarus_masque_diagnostics">تشخیص (لاگ هسته)</string>
     <string name="tartarus_masque_transport">ترنسپورت</string>

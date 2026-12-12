@@ -62,6 +62,56 @@ object TartarusFoxy {
         else -> StepAction.Unknown
     }
 
+    /**
+     * Upstream proxy for fxcore sign-in. The app bypasses its own TUN
+     * (VpnService self-exclusion), so fxcore would always reach Mozilla
+     * from the direct Iran IP and hit Fastly's bot check (HTTP 406).
+     * When an Xray profile is connected, route fxcore through the
+     * local Xray SOCKS inbound instead. Null = direct (disconnected,
+     * or the Foxy profile itself is selected, which would loop
+     * fxcore -> Xray -> fxcore). Address is host:port; the core takes
+     * the kind separately (network.upstream_proxy_type).
+     */
+    internal fun upstreamAddress(
+        xrayRunning: Boolean,
+        selectedGuid: String?,
+        socksPort: Int
+    ): String? {
+        if (!xrayRunning) return null
+        if (selectedGuid == PROFILE_GUID) return null
+        if (socksPort !in 1..65535 || socksPort == SOCKS_PORT) return null
+        return "$SOCKS_HOST:$socksPort"
+    }
+
+    /** Mutates a core config JSON's network section for [address]
+     * (null clears the upstream). Credentials are the local SOCKS
+     * inbound's, only when both are set; never logged. */
+    internal fun applyUpstreamToConfig(
+        config: JSONObject,
+        address: String?,
+        username: String?,
+        password: String?
+    ): JSONObject {
+        val network = config.optJSONObject("network") ?: JSONObject().also {
+            config.put("network", it)
+        }
+        if (address == null) {
+            network.put("upstream_proxy_enabled", false)
+            network.put("upstream_proxy", "")
+            network.put("upstream_proxy_type", "")
+            network.put("upstream_proxy_username", "")
+            network.put("upstream_proxy_password", "")
+        } else {
+            network.put("upstream_proxy_enabled", true)
+            network.put("upstream_proxy", address)
+            network.put("upstream_proxy_type", "socks5")
+            val hasAuth = !username.isNullOrBlank() && !password.isNullOrBlank()
+            network.put("upstream_proxy_username", if (hasAuth) username else "")
+            network.put("upstream_proxy_password", if (hasAuth) password else "")
+        }
+        return config
+    }
+
     sealed interface FoxyState {
         data object Idle : FoxyState
         data object Starting : FoxyState
@@ -167,9 +217,12 @@ object TartarusFoxy {
 
     /** Signs in with the user's own Firefox account. Password is sent
      * to the local core only and never logged or stored by the app. */
-    fun signIn(email: String, password: String) {
+    fun signIn(email: String, password: String, upstream: String? = null) {
         scope.launch {
             _state.value = FoxyState.SigningIn("working", "Starting")
+            // Route through the connected profile's SOCKS inbound when
+            // there is one; clears any stale upstream otherwise.
+            applyUpstream(upstream)
             val body = JSONObject().put("email", email.trim()).put("password", password)
             val resp = call("POST", "/signin", body)
             val signIn = parseSignIn(resp)
@@ -213,7 +266,29 @@ object TartarusFoxy {
     /** Turns the core proxy on (it starts Off, like upstream Android,
      * so sign-in never fights a proxy connect loop with no account). */
     fun powerOn() {
-        scope.launch { call("POST", "/power", JSONObject().put("on", true)) }
+        scope.launch {
+            // Foxy traffic must not upstream through Xray: once Foxy
+            // connects, Xray's outbound IS fxcore, so that would loop.
+            applyUpstream(null)
+            call("POST", "/power", JSONObject().put("on", true))
+        }
+    }
+
+    /** Sets/clears the core's upstream proxy via its settings API
+     * (GET config, mutate network, PUT back). Best-effort: sign-in
+     * still proceeds direct if the core refuses. */
+    private suspend fun applyUpstream(address: String?) {
+        val settings = call("GET", "/settings") ?: return
+        val config = settings.optJSONObject("config") ?: return
+        applyUpstreamToConfig(
+            config, address,
+            SettingsManager.getSocksUsername(),
+            SettingsManager.getSocksPassword()
+        )
+        val resp = call("PUT", "/settings", JSONObject().put("config", config))
+        if (resp?.optBoolean("saved") != true) {
+            LogUtil.w(AppConfig.TAG, "TartarusFoxy: upstream proxy not saved")
+        }
     }
 
     fun signOut() {

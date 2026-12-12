@@ -74,6 +74,7 @@ import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
 import com.v2ray.ang.handler.TartarusFoxy
 import com.v2ray.ang.handler.TartarusMasque
 import com.v2ray.ang.handler.TartarusSoftEther
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.vm.MainViewModel
@@ -271,7 +272,11 @@ fun TartarusHomeScreen(
                     onTest = { mainViewModel.testAllFreeServers() }
                 )
                 TAB_MASQUE -> TartarusMasqueTab(onAction = onAction)
-                TAB_FOXY -> TartarusFoxyTab(onAction = onAction)
+                TAB_FOXY -> TartarusFoxyTab(
+                    onAction = onAction,
+                    xrayRunning = uiState.isRunning,
+                    selectedGuid = uiState.selectedGuid
+                )
                 TAB_CUSTOM -> TartarusCustomTab(
                     rows = customState.rows,
                     selectedGuid = uiState.selectedGuid,
@@ -678,7 +683,7 @@ private fun TartarusServersTab(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .clickable { onAction(MainAction.TestAllServers) }
+                    .clickable { onAction(MainAction.TestRealAllServers) }
                     .padding(end = 16.dp)
             )
             if (panelSyncState == PanelSyncState.Refreshing) {
@@ -944,7 +949,7 @@ private fun TartarusFreeGateTab(
             // ping comes from VPN Gate's feed and says nothing about
             // latency from Matin's phone.
             Text(
-                text = stringResource(R.string.tartarus_test),
+                text = stringResource(R.string.tartarus_test_tcp),
                 color = TartarusNavy,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1235,7 +1240,7 @@ private fun TartarusCustomTab(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .clickable { onAction(MainAction.TestAllServers) }
+                    .clickable { onAction(MainAction.TestRealAllServers) }
                     .padding(end = 16.dp)
             )
             Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
@@ -1492,7 +1497,11 @@ private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
  * the fxcore process).
  */
 @Composable
-private fun TartarusFoxyTab(onAction: (MainAction) -> Unit) {
+private fun TartarusFoxyTab(
+    onAction: (MainAction) -> Unit,
+    xrayRunning: Boolean,
+    selectedGuid: String?
+) {
     val context = LocalContext.current
     val foxyState by TartarusFoxy.state.collectAsStateWithLifecycle()
     var email by rememberSaveable { mutableStateOf("") }
@@ -1522,6 +1531,14 @@ private fun TartarusFoxyTab(onAction: (MainAction) -> Unit) {
             fontSize = 14.sp,
             textAlign = TextAlign.Center
         )
+        if (foxyState !is TartarusFoxy.FoxyState.Ready) {
+            Text(
+                text = stringResource(R.string.tartarus_foxy_sign_in_tip),
+                color = TartarusMuted,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+        }
         when (val state = foxyState) {
             is TartarusFoxy.FoxyState.Ready -> {
                 Text(
@@ -1582,25 +1599,47 @@ private fun TartarusFoxyTab(onAction: (MainAction) -> Unit) {
                     textAlign = TextAlign.Center
                 )
                 if (state.diagnostics.isNotBlank()) {
-                    SelectionContainer {
-                        Text(
-                            text = stringResource(R.string.tartarus_foxy_diagnostics) +
-                                "\n" + state.diagnostics,
-                            color = TartarusMuted,
-                            fontSize = 11.sp
-                        )
+                    var showLog by rememberSaveable { mutableStateOf(false) }
+                    TextButton(onClick = { showLog = !showLog }) {
+                        Text(stringResource(R.string.tartarus_foxy_diagnostics_toggle))
+                    }
+                    if (showLog) {
+                        SelectionContainer {
+                            Text(
+                                text = stringResource(R.string.tartarus_foxy_diagnostics) +
+                                    "\n" + state.diagnostics,
+                                color = TartarusMuted,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
                 FoxySignInForm(
                     email = email, password = password,
                     onEmail = { email = it }, onPassword = { password = it },
-                    onSignIn = { TartarusFoxy.signIn(email, password) }
+                    onSignIn = {
+                        TartarusFoxy.signIn(
+                            email, password,
+                            TartarusFoxy.upstreamAddress(
+                                xrayRunning, selectedGuid,
+                                SettingsManager.getSocksPort()
+                            )
+                        )
+                    }
                 )
             }
             else -> FoxySignInForm(
                 email = email, password = password,
                 onEmail = { email = it }, onPassword = { password = it },
-                onSignIn = { TartarusFoxy.signIn(email, password) }
+                onSignIn = {
+                        TartarusFoxy.signIn(
+                            email, password,
+                            TartarusFoxy.upstreamAddress(
+                                xrayRunning, selectedGuid,
+                                SettingsManager.getSocksPort()
+                            )
+                        )
+                    }
             )
         }
         Spacer(modifier = Modifier.height(8.dp))

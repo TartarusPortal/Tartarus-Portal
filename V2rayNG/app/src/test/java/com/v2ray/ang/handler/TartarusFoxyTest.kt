@@ -3,6 +3,7 @@ package com.v2ray.ang.handler
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class TartarusFoxyTest {
@@ -72,5 +73,42 @@ class TartarusFoxyTest {
     fun quotaText_blankWithoutLimit() {
         val account = TartarusFoxy.FoxyAccount("a", "e", "active", 0, 0, "")
         assertEquals("", TartarusFoxy.quotaText(account))
+    }
+
+    @Test
+    fun upstreamAddress_onlyWhenXrayProfileConnected() {
+        assertEquals(
+            "127.0.0.1:10808",
+            TartarusFoxy.upstreamAddress(true, "some-guid", 10808)
+        )
+        assertNull(TartarusFoxy.upstreamAddress(false, "some-guid", 10808))
+        // Foxy profile selected would loop fxcore -> Xray -> fxcore.
+        assertNull(
+            TartarusFoxy.upstreamAddress(true, TartarusFoxy.PROFILE_GUID, 10808)
+        )
+        assertNull(TartarusFoxy.upstreamAddress(true, "g", TartarusFoxy.SOCKS_PORT))
+        assertNull(TartarusFoxy.upstreamAddress(true, "g", 0))
+    }
+
+    @Test
+    fun applyUpstreamToConfig_setsAndClears() {
+        val config = JSONObject("""{"network":{"warp_enabled":false}}""")
+        TartarusFoxy.applyUpstreamToConfig(config, "127.0.0.1:10808", null, null)
+        var network = config.getJSONObject("network")
+        assertTrue(network.getBoolean("upstream_proxy_enabled"))
+        assertEquals("127.0.0.1:10808", network.getString("upstream_proxy"))
+        assertEquals("socks5", network.getString("upstream_proxy_type"))
+        assertEquals("", network.getString("upstream_proxy_username"))
+
+        TartarusFoxy.applyUpstreamToConfig(config, "127.0.0.1:10808", "u", "p")
+        network = config.getJSONObject("network")
+        assertEquals("u", network.getString("upstream_proxy_username"))
+        assertEquals("p", network.getString("upstream_proxy_password"))
+
+        TartarusFoxy.applyUpstreamToConfig(config, null, "u", "p")
+        network = config.getJSONObject("network")
+        assertEquals(false, network.getBoolean("upstream_proxy_enabled"))
+        assertEquals("", network.getString("upstream_proxy"))
+        assertEquals("", network.getString("upstream_proxy_password"))
     }
 }
