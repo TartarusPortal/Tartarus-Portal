@@ -197,4 +197,34 @@ class TartarusFoxyTest {
         assertNull(TartarusFoxy.webChannelAction(msg("fxaccounts:logout")))
         assertNull(TartarusFoxy.webChannelAction("not json"))
     }
+
+    @Test
+    fun parseLocations_dedupesAndKeepsRecommended() {
+        val resp = org.json.JSONObject(
+            """{"locations":[
+              {"code":"REC","name":"Recommended","recommended":true},
+              {"code":"de","name":"Germany","city":"Frankfurt","ping_ms":42},
+              {"code":"DE","name":"Germany again"},
+              {"code":"","name":"Nowhere"},
+              {"code":"US","name":"United States"}
+            ]}"""
+        )
+        val locations = TartarusFoxy.parseLocations(resp)
+        assertEquals(listOf("REC", "DE", "US"), locations.map { it.code })
+        assertTrue(locations[0].recommended)
+        assertEquals("Frankfurt", locations[1].city)
+        assertEquals(42L, locations[1].pingMs)
+        assertTrue(TartarusFoxy.parseLocations(org.json.JSONObject("{}")).isEmpty())
+    }
+
+    @Test
+    fun normalizeLocation_choices() {
+        assertEquals("", TartarusFoxy.normalizeLocation(""))
+        assertEquals("", TartarusFoxy.normalizeLocation("recommended"))
+        assertEquals("", TartarusFoxy.normalizeLocation("REC"))
+        assertEquals("fastest", TartarusFoxy.normalizeLocation("Fastest"))
+        assertEquals("DE", TartarusFoxy.normalizeLocation("de"))
+        assertEquals("fastest", TartarusFoxy.normalizeLocation("garbage!"))
+        assertEquals("fastest", TartarusFoxy.normalizeLocation(null))
+    }
 }

@@ -894,6 +894,10 @@
     <string name="tartarus_foxy_submit_code">ثبت کد</string>
     <string name="tartarus_foxy_connect">اتصال / قطع</string>
     <string name="tartarus_foxy_sign_out">خروج از اکانت</string>
+    <string name="tartarus_foxy_location">لوکیشن</string>
+    <string name="tartarus_foxy_location_recommended">پیشنهادی</string>
+    <string name="tartarus_foxy_location_fastest">سریع‌ترین</string>
+    <string name="tartarus_foxy_locations_loading">در حال گرفتن لوکیشن‌ها…</string>
     <string name="tartarus_foxy_failed">Foxy ناموفق بود</string>
     <string name="tartarus_foxy_not_installed">هسته‌ی Foxy در این نسخه نیست</string>
     <string name="tartarus_foxy_credit">هسته‌ی Foxy: arman-vpn-client ساخته‌ی armanlife (GPL-3.0). کلاینت غیررسمی؛ ساخته یا تأییدشده‌ی موزیلا نیست.</string>

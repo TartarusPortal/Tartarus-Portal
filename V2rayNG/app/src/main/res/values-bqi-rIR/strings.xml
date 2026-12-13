@@ -894,6 +894,10 @@
     <string name="tartarus_foxy_submit_code">Submit code</string>
     <string name="tartarus_foxy_connect">Connect / Disconnect</string>
     <string name="tartarus_foxy_sign_out">Sign out</string>
+    <string name="tartarus_foxy_location">لوکیشن</string>
+    <string name="tartarus_foxy_location_recommended">پیشنهادی</string>
+    <string name="tartarus_foxy_location_fastest">سریع‌ترین</string>
+    <string name="tartarus_foxy_locations_loading">در حال گرفتن لوکیشن‌ها…</string>
     <string name="tartarus_foxy_failed">Foxy failed</string>
     <string name="tartarus_foxy_not_installed">Foxy core is not in this build</string>
     <string name="tartarus_foxy_credit">Foxy core: arman-vpn-client by armanlife (GPL-3.0). Unofficial client; not made or endorsed by Mozilla.</string>

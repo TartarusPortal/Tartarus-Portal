@@ -140,6 +140,88 @@ object TartarusFoxy {
     private val _state = MutableStateFlow<FoxyState>(FoxyState.Idle)
     val state: StateFlow<FoxyState> = _state.asStateFlow()
 
+    /** One Mozilla location from GET /api/locations. */
+    data class FoxyLocation(
+        val code: String,
+        val name: String,
+        val city: String,
+        val recommended: Boolean,
+        val pingMs: Long
+    )
+
+    private val _locations = MutableStateFlow<List<FoxyLocation>>(emptyList())
+    val locations: StateFlow<List<FoxyLocation>> = _locations.asStateFlow()
+
+    /** Location choice: "" recommended, "fastest", or a country code.
+     * Persisted app-side because the fxcore runner rewrites
+     * proxy.country from its -country flag on every core start. */
+    private val _location = MutableStateFlow(savedLocation())
+    val location: StateFlow<String> = _location.asStateFlow()
+
+    internal fun normalizeLocation(choice: String?): String {
+        if (choice == null) return "fastest"
+        val c = choice.trim()
+        return when {
+            c.isEmpty() -> ""
+            c.equals("fastest", true) -> "fastest"
+            c.equals("recommended", true) || c.equals("REC", true) -> ""
+            c.length == 2 && c.all { it.isLetter() } -> c.uppercase()
+            else -> "fastest"
+        }
+    }
+
+    private fun savedLocation(): String = normalizeLocation(
+        runCatching {
+            MmkvManager.decodeSettingsString(AppConfig.PREF_FOXY_LOCATION)
+        }.getOrNull() ?: "fastest"
+    )
+
+    /** Fetches the location list (signed-in only in practice: the
+     * core refreshes it from Mozilla with the account's pass). */
+    fun loadLocations() {
+        scope.launch {
+            val resp = call("GET", "/locations") ?: return@launch
+            _locations.value = parseLocations(resp)
+        }
+    }
+
+    /** Applies a location choice: persists it and POSTs it to the
+     * core, which stores proxy.country and restarts its engine when
+     * the choice changed (a running Foxy reconnects by itself). */
+    fun setLocation(choice: String) {
+        val normalized = normalizeLocation(choice)
+        _location.value = normalized
+        runCatching {
+            MmkvManager.encodeSettings(AppConfig.PREF_FOXY_LOCATION, normalized)
+        }
+        scope.launch {
+            val resp = call("POST", "/location", JSONObject().put("country", normalized))
+            LogUtil.w(
+                AppConfig.TAG,
+                "TartarusFoxy: location=" +
+                    normalized.ifBlank { "recommended" } +
+                    " saved=" + (resp?.optBoolean("saved") == true)
+            )
+        }
+    }
+
+    internal fun parseLocations(resp: JSONObject): List<FoxyLocation> {
+        val arr = resp.optJSONArray("locations") ?: return emptyList()
+        val seen = mutableSetOf<String>()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val code = o.optString("code").trim().uppercase()
+            if (code.isBlank() || !seen.add(code)) return@mapNotNull null
+            FoxyLocation(
+                code = code,
+                name = o.optString("name").ifBlank { code },
+                city = o.optString("city"),
+                recommended = o.optBoolean("recommended"),
+                pingMs = o.optLong("ping_ms")
+            )
+        }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var process: Process? = null
     @Volatile private var apiAddress: String? = null
@@ -179,7 +261,7 @@ object TartarusFoxy {
             binary.absolutePath,
             "-data-dir", dir.path,
             "-listen", "$SOCKS_HOST:$SOCKS_PORT",
-            "-country", "fastest",
+            "-country", savedLocation(),
             "-transport", "h2"
         ).directory(dir).redirectErrorStream(true)
         pb.environment().apply {
@@ -480,6 +562,7 @@ object TartarusFoxy {
         _state.value = if (account == null || account.status.contains("reauth", true)) {
             FoxyState.NeedsSignIn(account?.email.orEmpty())
         } else {
+            loadLocations()
             FoxyState.Ready(account.email, quotaText(account))
         }
     }

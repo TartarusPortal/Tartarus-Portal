@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -1723,6 +1724,7 @@ private fun TartarusFoxyTab(
                 if (state.quotaText.isNotBlank()) {
                     Text(text = state.quotaText, color = TartarusMuted, fontSize = 14.sp)
                 }
+                FoxyLocationPicker()
                 TextButton(onClick = { onAction(MainAction.ToggleFoxy) }) {
                     Text(stringResource(R.string.tartarus_foxy_connect))
                 }
@@ -1845,6 +1847,72 @@ private fun TartarusFoxyTab(
             textAlign = TextAlign.Center
         )
     }
+}
+
+
+/**
+ * Foxy location picker (Arman servers page pattern): Recommended
+ * (proxy.country=""), Fastest, then every Mozilla location from
+ * GET /api/locations as flag+name chips. A tap persists the choice
+ * and POSTs it to the core, which restarts its engine when changed.
+ */
+@Composable
+private fun FoxyLocationPicker() {
+    val locations by TartarusFoxy.locations.collectAsStateWithLifecycle()
+    val selected by TartarusFoxy.location.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) { TartarusFoxy.loadLocations() }
+
+    Text(
+        text = stringResource(R.string.tartarus_foxy_location),
+        color = TartarusAccent,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FoxyLocationChip(
+            label = stringResource(R.string.tartarus_foxy_location_recommended),
+            selected = selected.isEmpty()
+        ) { TartarusFoxy.setLocation("") }
+        FoxyLocationChip(
+            label = stringResource(R.string.tartarus_foxy_location_fastest),
+            selected = selected == "fastest"
+        ) { TartarusFoxy.setLocation("fastest") }
+        locations.filter { !it.recommended }.forEach { loc ->
+            val ping = if (loc.pingMs > 0) " · ${loc.pingMs} ms" else ""
+            FoxyLocationChip(
+                label = TartarusFreeGate.countryFlagEmoji(loc.code) +
+                    " " + loc.name + ping,
+                selected = selected.equals(loc.code, true)
+            ) { TartarusFoxy.setLocation(loc.code) }
+        }
+    }
+    if (locations.isEmpty()) {
+        Text(
+            text = stringResource(R.string.tartarus_foxy_locations_loading),
+            color = TartarusMuted,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun FoxyLocationChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = if (selected) Color.White else TartarusAccent,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) TartarusNavy else TartarusSectionBg)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    )
 }
 
 /**
