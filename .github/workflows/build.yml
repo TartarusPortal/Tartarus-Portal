@@ -295,7 +295,7 @@ jobs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ github.workspace }}/libs-fx
-        key: fxcore-${{ runner.os }}-go${{ env.GO_VERSION }}-arman-v1.0.24-${{ hashFiles('fxcore/main.go', 'fxcore/extra-roots.pem') }}
+        key: fxcore-${{ runner.os }}-go${{ env.GO_VERSION }}-arman-v1.0.24-${{ hashFiles('fxcore/main.go', 'fxcore/extra-roots.pem', 'fxcore/patch-captcha-timeout.py') }}
         restore-keys: |
           fxcore-${{ runner.os }}-go${{ env.GO_VERSION }}-arman-v1.0.24-
 
@@ -303,6 +303,7 @@ jobs:
       if: steps.cache-fxcore-restore.outputs.cache-hit != 'true'
       run: |
         git clone --depth 1 --branch v1.0.24 https://github.com/armanlife/arman-vpn-client fx-src
+        python3 fxcore/patch-captcha-timeout.py fx-src/core
         mkdir -p fx-src/core/cmd/fxcore
         cp fxcore/main.go fxcore/extra-roots.pem fx-src/core/cmd/fxcore/
         mkdir -p libs-fx/arm64-v8a
@@ -317,7 +318,7 @@ jobs:
       uses: actions/cache/save@v6
       with:
         path: ${{ github.workspace }}/libs-fx
-        key: fxcore-${{ runner.os }}-go${{ env.GO_VERSION }}-arman-v1.0.24-${{ hashFiles('fxcore/main.go', 'fxcore/extra-roots.pem') }}
+        key: fxcore-${{ runner.os }}-go${{ env.GO_VERSION }}-arman-v1.0.24-${{ hashFiles('fxcore/main.go', 'fxcore/extra-roots.pem', 'fxcore/patch-captcha-timeout.py') }}
 
     - name: Stage the native libraries
       run: |

@@ -77,8 +77,12 @@ class TartarusFoxyTest {
     }
 
     @Test
-    fun signInTimeout_isBounded() {
-        assertEquals(90_000L, TartarusFoxy.SIGN_IN_TIMEOUT_MS)
+    fun signInTiming_captchaSurfacesWithinCoreWait() {
+        // Core captcha wait is patched to 240s; app must poll well
+        // inside it and outlast it while waiting on the person.
+        assertEquals(180_000L, TartarusFoxy.SIGN_IN_TIMEOUT_MS)
+        assertEquals(300_000L, TartarusFoxy.NEED_INPUT_TIMEOUT_MS)
+        assertTrue(TartarusFoxy.POLL_MS <= 500L)
     }
 
     @Test

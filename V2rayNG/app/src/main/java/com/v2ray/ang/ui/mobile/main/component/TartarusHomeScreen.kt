@@ -187,6 +187,13 @@ fun TartarusHomeScreen(
     val selectedFreeServerId by mainViewModel.selectedFreeServerId.collectAsStateWithLifecycle()
     val displayText = mainViewModel.formatStatus(uiState.status)
     var selectedTab by rememberSaveable { mutableIntStateOf(TAB_SERVERS) }
+    // Masque country/transport live here, not in the tab, so the
+    // round FAB connects with the same choice as the tab button
+    // (2026-12-13: FAB sent Auto, exit always NL).
+    var masqueCountry by rememberSaveable { mutableStateOf<String?>(null) }
+    var masqueTransport by rememberSaveable {
+        mutableStateOf(TartarusMasque.Transport.AUTO.name)
+    }
 
     // Panel tab visibility: when the panel hides the tab the user is
     // on, fall back to Servers (always visible).
@@ -277,7 +284,15 @@ fun TartarusHomeScreen(
                     onRefresh = { mainViewModel.refreshPanelServers() },
                     onTest = { mainViewModel.testAllFreeServers() }
                 )
-                TAB_MASQUE -> TartarusMasqueTab(onAction = onAction)
+                TAB_MASQUE -> TartarusMasqueTab(
+                    onAction = onAction,
+                    country = masqueCountry,
+                    transport = masqueTransport,
+                    masqueRunning = uiState.isRunning &&
+                        uiState.selectedGuid == TartarusMasque.PROFILE_GUID,
+                    onCountryChange = { masqueCountry = it },
+                    onTransportChange = { masqueTransport = it }
+                )
                 TAB_FOXY -> TartarusFoxyTab(
                     onAction = onAction,
                     xrayRunning = uiState.isRunning,
@@ -339,7 +354,7 @@ fun TartarusHomeScreen(
                             isSoftEtherActive -> onAction(MainAction.ToggleFreeGate)
                             uiState.isRunning -> onAction(MainAction.ToggleService)
                             selectedTab == TAB_FREEGATE -> onAction(MainAction.ToggleFreeGate)
-                            selectedTab == TAB_MASQUE -> onAction(MainAction.ToggleMasque())
+                            selectedTab == TAB_MASQUE -> onAction(MainAction.ToggleMasque(masqueCountry, masqueTransport))
                             selectedTab == TAB_FOXY -> onAction(MainAction.ToggleFoxy)
                             else -> onAction(MainAction.ToggleService)
                         }
@@ -1443,9 +1458,14 @@ private fun TartarusSettingsRow(
  * MainAction.ToggleMasque (stock AETHER profile, see [TartarusMasque]).
  */
 @Composable
-private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
-    var country by rememberSaveable { mutableStateOf<String?>(null) }
-    var transport by rememberSaveable { mutableStateOf(TartarusMasque.Transport.AUTO.name) }
+private fun TartarusMasqueTab(
+    onAction: (MainAction) -> Unit,
+    country: String?,
+    transport: String,
+    masqueRunning: Boolean,
+    onCountryChange: (String?) -> Unit,
+    onTransportChange: (String) -> Unit
+) {
     var showDiagnostics by remember { mutableStateOf(false) }
 
     Column(
@@ -1486,7 +1506,16 @@ private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (selected) TartarusNavy else TartarusSectionBg)
-                        .clickable { country = choice }
+                        .clickable {
+                                onCountryChange(choice)
+                                if (masqueRunning && choice != country) {
+                                    onAction(
+                                        MainAction.ToggleMasque(
+                                            choice, transport, forceRestart = true
+                                        )
+                                    )
+                                }
+                            }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 )
             }
@@ -1512,7 +1541,16 @@ private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (selected) TartarusNavy else TartarusSectionBg)
-                        .clickable { transport = choice.name }
+                        .clickable {
+                                onTransportChange(choice.name)
+                                if (masqueRunning && choice.name != transport) {
+                                    onAction(
+                                        MainAction.ToggleMasque(
+                                            country, choice.name, forceRestart = true
+                                        )
+                                    )
+                                }
+                            }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 )
             }

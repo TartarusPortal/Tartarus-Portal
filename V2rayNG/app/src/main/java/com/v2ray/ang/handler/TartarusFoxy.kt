@@ -44,9 +44,14 @@ object TartarusFoxy {
     const val SOCKS_PORT = 1819
     const val PROFILE_GUID = "tartarus-foxy-socks"
     private const val BINARY_NAME = "libfxcore.so"
-    internal const val SIGN_IN_TIMEOUT_MS = 90_000L
+    // 2026-12-13 phone evidence: core emitted need_captcha and timed
+    // out 60s later unseen. Poll fast, give the working phase 180s,
+    // and keep polling while waiting on the person (captcha/code)
+    // until the core resolves or NEED_INPUT_TIMEOUT_MS passes.
+    internal const val SIGN_IN_TIMEOUT_MS = 180_000L
+    internal const val NEED_INPUT_TIMEOUT_MS = 300_000L
     internal const val UNKNOWN_STEP_GRACE_MS = 10_000L
-    private const val POLL_MS = 1_500L
+    internal const val POLL_MS = 400L
 
     internal enum class StepAction { Working, NeedInput, Unsupported, Done, Failed, Unknown }
 
@@ -141,6 +146,7 @@ object TartarusFoxy {
     @Volatile private var apiToken: String? = null
     private var pollJob: Job? = null
     @Volatile private var activeSignInId: String? = null
+    @Volatile private var pollGeneration = 0
 
     // fxcore stderr tail for diagnostics (never contains the password:
     // the core logs email masked and errors only).
@@ -249,6 +255,8 @@ object TartarusFoxy {
 
     /** Submits a 2FA / verification code for a pending sign-in. */
     fun submitCode(signInId: String, code: String) {
+        pollGeneration++
+        pollJob?.cancel()
         scope.launch {
             _state.value = FoxyState.SigningIn("working", "Checking")
             val resp = call("POST", "/signin/$signInId", JSONObject().put("value", code.trim()))
@@ -326,18 +334,26 @@ object TartarusFoxy {
 
     private suspend fun pollSignIn(id: String) {
         pollJob?.cancel()
+        val generation = ++pollGeneration
         pollJob = scope.launch {
-            val deadline = System.currentTimeMillis() + SIGN_IN_TIMEOUT_MS
+            var deadline = System.currentTimeMillis() + SIGN_IN_TIMEOUT_MS
             var unknownSince = 0L
-            var lastStep = "working"
-            while (System.currentTimeMillis() < deadline) {
+            var needInputSince = 0L
+            var lastStep = ""
+            while (generation == pollGeneration &&
+                System.currentTimeMillis() < deadline
+            ) {
                 val signIn = parseSignIn(call("GET", "/signin/$id"))
                 if (signIn == null) {
                     delay(POLL_MS)
                     continue
                 }
                 val (_, step, message, error, captcha) = signIn
-                lastStep = step
+                if (step != lastStep) {
+                    // Step only: never email/password/code/captcha value.
+                    LogUtil.w(AppConfig.TAG, "TartarusFoxy: sign-in step=$step")
+                    lastStep = step
+                }
                 when (val action = stepAction(step)) {
                     StepAction.Done -> {
                         activeSignInId = null
@@ -352,10 +368,19 @@ object TartarusFoxy {
                         return@launch
                     }
                     StepAction.NeedInput -> {
-                        // Waiting on the person: stop the working clock,
-                        // the core keeps the session 15 minutes.
+                        // Surface immediately and KEEP polling: the
+                        // core's captcha wait is finite, and the step
+                        // can change (new image, done, failed) while
+                        // the person types. StateFlow dedupes equal
+                        // values, so the typed code is not disturbed.
+                        if (needInputSince == 0L) {
+                            needInputSince = System.currentTimeMillis()
+                            deadline = maxOf(
+                                deadline,
+                                needInputSince + NEED_INPUT_TIMEOUT_MS
+                            )
+                        }
                         _state.value = FoxyState.NeedCode(id, step, message, captcha)
-                        return@launch
                     }
                     StepAction.Unsupported -> {
                         activeSignInId = null
@@ -366,6 +391,7 @@ object TartarusFoxy {
                     }
                     StepAction.Working -> {
                         unknownSince = 0L
+                        needInputSince = 0L
                         _state.value = FoxyState.SigningIn(step, message)
                     }
                     StepAction.Unknown -> {
@@ -382,11 +408,13 @@ object TartarusFoxy {
                 }
                 delay(POLL_MS)
             }
-            activeSignInId = null
-            _state.value = FoxyState.Failed(
-                "sign-in timed out at step '$lastStep' (network to Mozilla?)",
-                diagnostics()
-            )
+            if (generation == pollGeneration) {
+                activeSignInId = null
+                _state.value = FoxyState.Failed(
+                    "sign-in timed out at step '$lastStep' (network to Mozilla?)",
+                    diagnostics()
+                )
+            }
         }
         pollJob?.join()
     }
