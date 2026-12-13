@@ -150,7 +150,8 @@ jobs:
     # Tartarus Portal: the SoftEther native build needs prebuilt OpenSSL.
     # The module's CMake expects libssl.a/libcrypto.a in
     # V2rayNG/softether/src/main/jniLibs/<ABI>/ and the generated
-    # openssl/configuration.h in the openssl submodule — both are produced
+    # openssl/configuration.h + openssl/opensslv.h in the openssl submodule
+    # — all are produced
     # by the module's own build-openssl-android.sh (Configure + make).
     # Without this step the CMake build fails with
     # "fatal error: 'openssl/configuration.h' file not found" (build 19).
@@ -158,7 +159,10 @@ jobs:
     # module's ndkVersion) and adds several minutes to the build.
     # OpenSSL for all 4 ABIs is several minutes of every build and only
     # changes with the softether submodule / NDK 29. Cache the built
-    # .a files + generated configuration.h; exact-hit skips the build.
+    # .a files + generated configuration.h/opensslv.h; exact-hit skips the
+    # build. (v2 key: v1 cached configuration.h only, so a cache hit
+    # skipped the OpenSSL build and CMake then failed on the missing
+    # generated opensslv.h — run 49088664861.)
     - name: Restore cached OpenSSL (SoftEther)
       id: cache-openssl-restore
       uses: actions/cache/restore@v6
@@ -166,9 +170,10 @@ jobs:
         path: |
           V2rayNG/softether/src/main/jniLibs
           V2rayNG/softether/src/main/cpp/openssl/include/openssl/configuration.h
-        key: openssl-softether-${{ runner.os }}-ndk29.0.14206865-${{ hashFiles('.git/modules/V2rayNG/softether/HEAD') }}
+          V2rayNG/softether/src/main/cpp/openssl/include/openssl/opensslv.h
+        key: openssl-softether-v2-${{ runner.os }}-ndk29.0.14206865-${{ hashFiles('.git/modules/V2rayNG/softether/HEAD') }}
         restore-keys: |
-          openssl-softether-${{ runner.os }}-ndk29.0.14206865-
+          openssl-softether-v2-${{ runner.os }}-ndk29.0.14206865-
 
     - name: Build OpenSSL for SoftEther
       if: steps.cache-openssl-restore.outputs.cache-hit != 'true'
@@ -183,7 +188,8 @@ jobs:
         path: |
           V2rayNG/softether/src/main/jniLibs
           V2rayNG/softether/src/main/cpp/openssl/include/openssl/configuration.h
-        key: openssl-softether-${{ runner.os }}-ndk29.0.14206865-${{ hashFiles('.git/modules/V2rayNG/softether/HEAD') }}
+          V2rayNG/softether/src/main/cpp/openssl/include/openssl/opensslv.h
+        key: openssl-softether-v2-${{ runner.os }}-ndk29.0.14206865-${{ hashFiles('.git/modules/V2rayNG/softether/HEAD') }}
 
     - name: Restore cached libhevtun
       id: cache-libhevtun-restore

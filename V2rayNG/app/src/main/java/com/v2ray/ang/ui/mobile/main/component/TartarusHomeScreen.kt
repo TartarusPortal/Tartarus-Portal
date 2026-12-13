@@ -40,6 +40,7 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -763,7 +764,7 @@ private fun TartarusServersTab(
             Text(
                 text = stringResource(R.string.tartarus_tab_servers),
                 color = TartarusInk,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
@@ -786,9 +787,9 @@ private fun TartarusServersTab(
                 Text(
                     text = stringResource(R.string.tartarus_refresh),
                     color = TartarusNavy,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable(onClick = onRefresh)
+                    modifier = Modifier.clickable(onClick = onRefresh).padding(top = 4.dp, bottom = 4.dp)
                 )
             }
         }
@@ -977,12 +978,14 @@ private fun TartarusFreeGateTab(
         TextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text(text = stringResource(R.string.tartarus_freegate_search)) },
+            placeholder = { Text(text = stringResource(R.string.tartarus_freegate_search), fontSize = 14.sp) },
+            textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
             leadingIcon = {
                 Icon(
                     painter = painterResource(R.drawable.ic_search_24dp),
                     contentDescription = null,
-                    tint = TartarusMuted
+                    tint = TartarusMuted,
+                    modifier = Modifier.size(20.dp)
                 )
             },
             singleLine = true,
@@ -994,18 +997,18 @@ private fun TartarusFreeGateTab(
                 unfocusedIndicatorColor = Color.Transparent,
                 cursorColor = TartarusNavy
             ),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp)
         )
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             TartarusChip(
                 labelRes = R.string.tartarus_freegate_all,
@@ -1021,62 +1024,20 @@ private fun TartarusFreeGateTab(
             }
         }
 
-        // CHAIN (1.0.16 test): transport » SoftEther. Off = direct
-        // FreeGate; Via server = selected Servers profile first;
-        // Via Aether = Aether gool first. Exit stays the FreeGate
-        // country either way.
-        var chainModeName by rememberSaveable { mutableStateOf(TartarusChain.mode().name) }
+        // Chain UI hidden 2026-12-13 (Matin: shelved, keep code
+        // aside). Force OFF so a mode picked in the test build
+        // cannot stay active with no way to turn it off.
+        LaunchedEffect(Unit) { TartarusChain.setMode(TartarusChain.Mode.OFF) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TartarusChip(
-                labelRes = R.string.tartarus_chain_off,
-                selected = chainModeName == TartarusChain.Mode.OFF.name,
-                onClick = {
-                    chainModeName = TartarusChain.Mode.OFF.name
-                    TartarusChain.setMode(TartarusChain.Mode.OFF)
-                }
-            )
-            TartarusChip(
-                labelRes = R.string.tartarus_chain_via_server,
-                selected = chainModeName == TartarusChain.Mode.VIA_SERVER.name,
-                onClick = {
-                    chainModeName = TartarusChain.Mode.VIA_SERVER.name
-                    TartarusChain.setMode(TartarusChain.Mode.VIA_SERVER)
-                }
-            )
-            TartarusChip(
-                labelRes = R.string.tartarus_chain_via_aether,
-                selected = chainModeName == TartarusChain.Mode.VIA_AETHER.name,
-                onClick = {
-                    chainModeName = TartarusChain.Mode.VIA_AETHER.name
-                    TartarusChain.setMode(TartarusChain.Mode.VIA_AETHER)
-                }
-            )
-        }
-        if (chainModeName != TartarusChain.Mode.OFF.name) {
-            Text(
-                text = stringResource(R.string.tartarus_chain_hint),
-                color = TartarusMuted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp)
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.tartarus_tab_freegate),
                 color = TartarusInk,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
@@ -1087,11 +1048,11 @@ private fun TartarusFreeGateTab(
             Text(
                 text = stringResource(R.string.tartarus_test_tcp),
                 color = TartarusNavy,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .clickable(onClick = onTest)
-                    .padding(end = 16.dp)
+                    .padding(end = 14.dp, top = 4.dp, bottom = 4.dp)
             )
             // Diagnostics opens the SoftEther log screen (build 26):
             // build 25 (full-duplex) did NOT fix the stall, so instead
@@ -1100,11 +1061,11 @@ private fun TartarusFreeGateTab(
             Text(
                 text = stringResource(R.string.tartarus_diagnostics),
                 color = TartarusNavy,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .clickable(onClick = { showDiagnostics = true })
-                    .padding(end = 16.dp)
+                    .padding(end = 14.dp, top = 4.dp, bottom = 4.dp)
             )
             if (panelSyncState == PanelSyncState.Refreshing) {
                 Text(
@@ -1116,9 +1077,9 @@ private fun TartarusFreeGateTab(
                 Text(
                     text = stringResource(R.string.tartarus_refresh),
                     color = TartarusNavy,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable(onClick = onRefresh)
+                    modifier = Modifier.clickable(onClick = onRefresh).padding(top = 4.dp, bottom = 4.dp)
                 )
             }
         }
@@ -1206,7 +1167,7 @@ private fun TartarusDiagnosticsDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(520.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(Color.White)
                 .padding(16.dp)
         ) {
@@ -1296,16 +1257,16 @@ private fun TartarusChip(
             .border(
                 1.dp,
                 if (selected) TartarusNavy else TartarusDivider,
-                RoundedCornerShape(16.dp)
+                RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = stringResource(labelRes),
             color = if (selected) Color.White else TartarusInk,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
         )
     }
@@ -1318,25 +1279,25 @@ private fun TartarusCountryHeader(group: TartarusFreeGate.FreeGateCountryGroup) 
         modifier = Modifier
             .fillMaxWidth()
             .background(TartarusSectionBg)
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = TartarusFreeGate.countryFlagEmoji(group.countryCode),
-            fontSize = 18.sp,
-            modifier = Modifier.padding(end = 8.dp)
+            fontSize = 15.sp,
+            modifier = Modifier.padding(end = 6.dp)
         )
         Text(
             text = group.country,
             color = TartarusInk,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f)
         )
         Text(
             text = stringResource(R.string.tartarus_freegate_count, group.servers.size),
             color = TartarusMuted,
-            fontSize = 13.sp
+            fontSize = 12.sp
         )
     }
 }
@@ -2043,71 +2004,54 @@ private fun TartarusFreeServerRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = TartarusFreeGate.countryFlagEmoji(server.countryCode),
-                fontSize = 28.sp,
-                modifier = Modifier.padding(end = 12.dp)
+                fontSize = 20.sp,
+                modifier = Modifier.padding(end = 8.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 TartarusBidiText(
                     text = server.name,
                     color = TartarusInk,
-                    fontSize = 17.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = listOfNotNull(
                         server.country.takeIf { it.isNotBlank() },
-                        transport
+                        transport,
+                        scoreText.takeIf { it.isNotEmpty() }
                     ).joinToString(" • "),
                     color = TartarusMuted,
-                    fontSize = 13.sp,
+                    fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (scoreText.isNotEmpty() || pingText.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (scoreText.isNotEmpty()) {
-                            Text(
-                                text = scoreText,
-                                color = TartarusOrange,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
-                        if (pingText.isNotEmpty()) {
-                            Text(
-                                text = pingText,
-                                // Matin's call: green up to 230 ms, red
-                                // above it (no yellow — it reads badly).
-                                color = if ((pingMs ?: 0) > 230) TartarusAlert else TartarusGreen,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
+            }
+            if (pingText.isNotEmpty()) {
+                Text(
+                    text = pingText,
+                    // Matin's call: green up to 230 ms, red above it
+                    // (no yellow — it reads badly).
+                    color = if ((pingMs ?: 0) > 230) TartarusAlert else TartarusGreen,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
             }
             if (isSelected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_fab_check),
-                    // Decorative: the gold background already marks the
-                    // selection.
                     contentDescription = null,
                     tint = TartarusOrange,
                     modifier = Modifier
-                        .size(36.dp)
-                        .padding(7.dp)
+                        .size(28.dp)
+                        .padding(5.dp)
                 )
             }
         }
