@@ -887,12 +887,21 @@
     <string name="tartarus_foxy_email">ایمیل اکانت فایرفاکس</string>
     <string name="tartarus_foxy_password">رمز عبور</string>
     <string name="tartarus_foxy_sign_in">ورود</string>
+    <string name="tartarus_foxy_sign_in_browser">ورود با مرورگر (صفحه‌ی رسمی موزیلا)</string>
     <string name="tartarus_foxy_signing_in">در حال ورود…</string>
     <string name="tartarus_foxy_code">کد تأیید</string>
     <string name="tartarus_foxy_captcha">حروف تصویر CAPTCHA</string>
     <string name="tartarus_foxy_submit_code">ثبت کد</string>
     <string name="tartarus_foxy_connect">اتصال / قطع</string>
     <string name="tartarus_foxy_sign_out">خروج از اکانت</string>
+    <string name="tartarus_foxy_location">لوکیشن</string>
+    <string name="tartarus_foxy_location_recommended">پیشنهادی</string>
+    <string name="tartarus_foxy_location_fastest">سریع‌ترین</string>
+    <string name="tartarus_foxy_locations_loading">در حال گرفتن لوکیشن‌ها…</string>
+    <string name="tartarus_foxy_location_search">جستجوی لوکیشن</string>
+    <string name="tartarus_foxy_quota">مصرف</string>
+    <string name="tartarus_foxy_quota_used">%1$s از %2$s گیگ مصرف شده</string>
+    <string name="tartarus_foxy_quota_remaining">%1$s گیگ باقی مانده</string>
     <string name="tartarus_foxy_failed">Foxy ناموفق بود</string>
     <string name="tartarus_foxy_not_installed">هسته‌ی Foxy در این نسخه نیست</string>
     <string name="tartarus_foxy_credit">هسته‌ی Foxy: arman-vpn-client ساخته‌ی armanlife (GPL-3.0). کلاینت غیررسمی؛ ساخته یا تأییدشده‌ی موزیلا نیست.</string>
@@ -909,4 +918,11 @@
     <string name="tartarus_masque_timeout">Masque در ۲ دقیقه وصل نشد — از تب Masque بخش تشخیص را باز کن و لاگ را بفرست</string>
     <string name="tartarus_masque_diagnostics">تشخیص (لاگ هسته)</string>
     <string name="tartarus_masque_transport">ترنسپورت</string>
+    <string name="tartarus_chain_off">زنجیره: خاموش</string>
+    <string name="tartarus_chain_via_server">زنجیره: سرور » FreeGate</string>
+    <string name="tartarus_chain_via_aether">زنجیره: Aether » FreeGate</string>
+    <string name="tartarus_chain_hint">اول مسیر وصل می‌شود، خروجی FreeGate است. سرور مسیر را اول در Servers انتخاب کن.</string>
+    <string name="tartarus_chain_pick_server">اول یک سرور در تب Servers انتخاب کن</string>
+    <string name="tartarus_chain_no_server">سرور FreeGate آدرس ندارد</string>
+    <string name="tartarus_chain_transport_failed">مسیر زنجیره وصل نشد</string>
 </resources>

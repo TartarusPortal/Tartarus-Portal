@@ -161,10 +161,28 @@ object TartarusSoftEther {
      * The local TUN address/prefix mirror the vpngate-connector
      * reference app (10.21.0.2/19). Internal for unit tests.
      */
-    internal fun buildConnectionConfig(server: TartarusPanelSync.FreeServer, host: String): ConnectionConfig {
+    internal fun buildConnectionConfig(
+        server: TartarusPanelSync.FreeServer,
+        host: String,
+        // CHAIN (1.0.16 test): when chaining, [host] is 127.0.0.1 and
+        // [port] the TartarusChain forwarder, which relays through the
+        // transport engine's SOCKS to the real FreeGate host. The app
+        // itself is excluded from the TUN so the transport's sockets
+        // bypass it (no routing loop). Defaults = direct, unchanged.
+        port: Int = SOFTETHER_TCP_PORT,
+        excludedApps: List<String> = emptyList(),
+        // CHAIN: TLS SNI / reported server identity = the real FreeGate
+        // host, while [host] dials the 127.0.0.1 forwarder. Without it
+        // the ClientHello SNI is "127.0.0.1" and the VPN Gate server
+        // never answers (2026-12-13: 214 B up, 0 B down, EOF ~1 s).
+        // Null = direct, SNI is [host] as before. The field itself is
+        // added to the module by gradle/patch-softether-tls-sni.py in CI.
+        tlsServerName: String? = null,
+    ): ConnectionConfig {
         return ConnectionConfig(
             serverHost = host,
-            serverPort = SOFTETHER_TCP_PORT,
+            serverPort = port,
+            excludedApps = excludedApps,
             username = VPNGATE_USERNAME,
             password = VPNGATE_PASSWORD,
             virtualHub = VPNGATE_HUB,
@@ -234,6 +252,8 @@ object TartarusSoftEther {
             clientProductName = "Tartarus Portal",
             clientVersion = BuildConfig.VERSION_NAME,
             clientBuild = BuildConfig.VERSION_CODE,
+            tlsServerName = tlsServerName,
+            tlsServerPort = if (tlsServerName != null) SOFTETHER_TCP_PORT else null,
         )
     }
 
@@ -316,7 +336,13 @@ object TartarusSoftEther {
      * `SoftEtherVpnService.notificationTargetActivity`; this function
      * only starts the SoftEther service.
      */
-    fun connect(context: Context, server: TartarusPanelSync.FreeServer): Boolean {
+    fun connect(
+        context: Context,
+        server: TartarusPanelSync.FreeServer,
+        // CHAIN: dial 127.0.0.1:[chainPort] (the forwarder) instead of
+        // the FreeGate host directly; null = direct.
+        chainPort: Int? = null,
+    ): Boolean {
         val host = TartarusPanelSync.freeServerRemote(server)?.first
         if (host.isNullOrBlank()) {
             _state.value = SoftEtherState.Failed("no-config")
@@ -328,7 +354,17 @@ object TartarusSoftEther {
             return false
         }
         return try {
-            val config = buildConnectionConfig(server, host)
+            val config = if (chainPort != null) {
+                LogUtil.w(AppConfig.TAG, "TartarusChain: SoftEther dialing forwarder 127.0.0.1:$chainPort (exit ${server.name})")
+                buildConnectionConfig(
+                    server, "127.0.0.1",
+                    port = chainPort,
+                    excludedApps = listOf(context.packageName),
+                    tlsServerName = host,
+                )
+            } else {
+                buildConnectionConfig(server, host)
+            }
             val intent = Intent(context, SoftEtherVpnService::class.java).apply {
                 action = SoftEtherVpnService.ACTION_CONNECT
                 putExtra(SoftEtherVpnService.EXTRA_CONFIG, config)

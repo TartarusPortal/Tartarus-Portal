@@ -5,6 +5,10 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import android.net.Uri
 import android.widget.Toast
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,11 +44,14 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,20 +66,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.handler.TartarusChain
 import com.v2ray.ang.handler.TartarusDiagnostics
 import com.v2ray.ang.handler.TartarusFreeGate
 import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
@@ -81,6 +97,7 @@ import com.v2ray.ang.handler.TartarusMasque
 import com.v2ray.ang.handler.TartarusSoftEther
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.TartarusPanelSync
+import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.vm.MainViewModel
 import com.v2ray.ang.vm.PanelSyncState
@@ -98,17 +115,41 @@ import kotlinx.coroutines.withContext
 // (a grey-blue circle at the bottom-right, play triangle / stop square
 // — NOT a big round button in the middle) with the connection status
 // pill beside it, and a standard Android bottom navigation bar.
+// Palette follows the app theme (Settings > Dark Mode, via
+// LocalDarkTheme): light values are the original Design 3 colors,
+// dark values keep the navy header / gold selection / ping colors
+// on dark surfaces. Getters are @Composable so every existing call
+// site recomposes when the setting flips; all call sites are inside
+// composables. TartarusNavy stays the header/pill/chip background in
+// both modes; navy used as text/icon color goes through
+// TartarusAccent, which lightens in dark mode.
 private val TartarusNavy = Color(0xFF1E2A4A)
-private val TartarusInk = Color(0xFF1A1D21)
-private val TartarusMuted = Color(0xFF6B7280)
-private val TartarusDivider = Color(0xFFE5E7EB)
-private val TartarusOrange = Color(0xFFC77414)
-private val TartarusGreen = Color(0xFF1E9E4A)
-private val TartarusFab = Color(0xFF7C8DA6)
-private val TartarusSelectedBg = Color(0xFFFFF3D6)
-private val TartarusSearchBg = Color(0xFFF3F4F6)
-private val TartarusSectionBg = Color(0xFFF3F4F6)
-private val TartarusAlert = Color(0xFFB3261E)
+private val TartarusAccent: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFF9DB8E8) else TartarusNavy
+private val TartarusSurface: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFF14171C) else Color.White
+private val TartarusCardBg: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFF1D2129) else Color(0xFFF9FAFB)
+private val TartarusInk: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFFE8EAED) else Color(0xFF1A1D21)
+private val TartarusMuted: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFF9AA3B2) else Color(0xFF6B7280)
+private val TartarusDivider: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFF2E333D) else Color(0xFFE5E7EB)
+private val TartarusOrange: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFFE09A3E) else Color(0xFFC77414)
+private val TartarusGreen: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFF3ECF6E) else Color(0xFF1E9E4A)
+private val TartarusFab: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFF5B6B85) else Color(0xFF7C8DA6)
+private val TartarusSelectedBg: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFF3D3418) else Color(0xFFFFF3D6)
+private val TartarusSearchBg: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFF232833) else Color(0xFFF3F4F6)
+private val TartarusSectionBg: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFF232833) else Color(0xFFF3F4F6)
+private val TartarusAlert: Color
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFFF28B82) else Color(0xFFB3261E)
 private val TartarusDotOff = Color(0xFF9AA3B2)
 
 private const val TAB_SERVERS = 0
@@ -186,6 +227,13 @@ fun TartarusHomeScreen(
     val selectedFreeServerId by mainViewModel.selectedFreeServerId.collectAsStateWithLifecycle()
     val displayText = mainViewModel.formatStatus(uiState.status)
     var selectedTab by rememberSaveable { mutableIntStateOf(TAB_SERVERS) }
+    // Masque country/transport live here, not in the tab, so the
+    // round FAB connects with the same choice as the tab button
+    // (2026-12-13: FAB sent Auto, exit always NL).
+    var masqueCountry by rememberSaveable { mutableStateOf<String?>(null) }
+    var masqueTransport by rememberSaveable {
+        mutableStateOf(TartarusMasque.Transport.AUTO.name)
+    }
 
     // Panel tab visibility: when the panel hides the tab the user is
     // on, fall back to Servers (always visible).
@@ -246,7 +294,7 @@ fun TartarusHomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(TartarusSurface)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -276,7 +324,15 @@ fun TartarusHomeScreen(
                     onRefresh = { mainViewModel.refreshPanelServers() },
                     onTest = { mainViewModel.testAllFreeServers() }
                 )
-                TAB_MASQUE -> TartarusMasqueTab(onAction = onAction)
+                TAB_MASQUE -> TartarusMasqueTab(
+                    onAction = onAction,
+                    country = masqueCountry,
+                    transport = masqueTransport,
+                    masqueRunning = uiState.isRunning &&
+                        uiState.selectedGuid == TartarusMasque.PROFILE_GUID,
+                    onCountryChange = { masqueCountry = it },
+                    onTransportChange = { masqueTransport = it }
+                )
                 TAB_FOXY -> TartarusFoxyTab(
                     onAction = onAction,
                     xrayRunning = uiState.isRunning,
@@ -338,7 +394,7 @@ fun TartarusHomeScreen(
                             isSoftEtherActive -> onAction(MainAction.ToggleFreeGate)
                             uiState.isRunning -> onAction(MainAction.ToggleService)
                             selectedTab == TAB_FREEGATE -> onAction(MainAction.ToggleFreeGate)
-                            selectedTab == TAB_MASQUE -> onAction(MainAction.ToggleMasque())
+                            selectedTab == TAB_MASQUE -> onAction(MainAction.ToggleMasque(masqueCountry, masqueTransport))
                             selectedTab == TAB_FOXY -> onAction(MainAction.ToggleFoxy)
                             else -> onAction(MainAction.ToggleService)
                         }
@@ -432,6 +488,71 @@ private fun TartarusNavyHeader(
 }
 
 /**
+ * True when [text] reads right-to-left: Arabic-script letters (Persian,
+ * Arabic, Hebrew) at least match Latin letters. Panel text mixes scripts
+ * freely — a Persian announcement carrying "Aether", "1.0.15", an emoji
+ * and "@handle" — and under the app's LTR layout direction the bidi
+ * algorithm orders those runs jumbled against how Matin wrote them in
+ * the panel. A mostly-Latin name with one Persian word ("Muse Ai -
+ * موقت") stays LTR, as written.
+ */
+internal fun tartarusTextIsRtl(text: String): Boolean {
+    var rtl = 0
+    var ltr = 0
+    for (ch in text) {
+        when {
+            ch in '\u0590'..'\u08FF' || ch in '\uFB1D'..'\uFDFF' ||
+                ch in '\uFE70'..'\uFEFF' -> rtl++
+            ch.isLetter() -> ltr++
+        }
+    }
+    return rtl > 0 && rtl >= ltr
+}
+
+/**
+ * Text whose layout direction follows its own script (see
+ * [tartarusTextIsRtl]): RTL text renders right-aligned from the start
+ * edge with its embedded Latin/number/@handle runs in written order;
+ * LTR text is the plain [Text] it always was. Line breaks in the text
+ * are preserved either way.
+ */
+@Composable
+private fun TartarusBidiText(
+    text: String,
+    color: Color,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip
+) {
+    if (tartarusTextIsRtl(text)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Text(
+                text = text,
+                color = color,
+                fontSize = fontSize,
+                fontWeight = fontWeight,
+                maxLines = maxLines,
+                overflow = overflow,
+                textAlign = TextAlign.Start,
+                modifier = modifier
+            )
+        }
+    } else {
+        Text(
+            text = text,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = maxLines,
+            overflow = overflow,
+            modifier = modifier
+        )
+    }
+}
+
+/**
  * Panel banners under the header: the announcement Matin set in the
  * panel (plain text), and an update prompt when the panel's
  * latest_version is newer than this build — tapping it opens the
@@ -441,7 +562,7 @@ private fun TartarusNavyHeader(
 private fun TartarusPanelBanners(appConfig: TartarusPanelSync.TartarusAppConfig) {
     val context = LocalContext.current
     if (appConfig.announcement.isNotBlank()) {
-        Text(
+        TartarusBidiText(
             text = appConfig.announcement,
             color = TartarusInk,
             fontSize = 13.sp,
@@ -565,7 +686,7 @@ private fun TartarusBottomNav(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color.White),
+            .background(TartarusSurface),
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
         TartarusNavItem(
@@ -627,7 +748,7 @@ private fun RowScope.TartarusNavItem(
     onSelect: (Int) -> Unit
 ) {
     val selected = selectedTab == tab
-    val color = if (selected) TartarusNavy else TartarusMuted
+    val color = if (selected) TartarusAccent else TartarusMuted
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -678,13 +799,13 @@ private fun TartarusServersTab(
             Text(
                 text = stringResource(R.string.tartarus_tab_servers),
                 color = TartarusInk,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 text = stringResource(R.string.tartarus_test),
-                color = TartarusNavy,
+                color = TartarusAccent,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
@@ -700,10 +821,10 @@ private fun TartarusServersTab(
             } else {
                 Text(
                     text = stringResource(R.string.tartarus_refresh),
-                    color = TartarusNavy,
-                    fontSize = 13.sp,
+                    color = TartarusAccent,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable(onClick = onRefresh)
+                    modifier = Modifier.clickable(onClick = onRefresh).padding(top = 4.dp, bottom = 4.dp)
                 )
             }
         }
@@ -776,7 +897,7 @@ private fun TartarusLicenseCard(
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFFF9FAFB))
+            .background(TartarusCardBg)
             .border(1.dp, TartarusDivider, RoundedCornerShape(12.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
@@ -839,7 +960,7 @@ private fun TartarusLicenseCard(
                         disabledContainerColor = TartarusSearchBg,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
-                        cursorColor = TartarusNavy
+                        cursorColor = TartarusAccent
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
@@ -847,7 +968,7 @@ private fun TartarusLicenseCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.tartarus_license_activate),
-                    color = if (code.isBlank()) TartarusMuted else TartarusNavy,
+                    color = if (code.isBlank()) TartarusMuted else TartarusAccent,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -892,12 +1013,14 @@ private fun TartarusFreeGateTab(
         TextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text(text = stringResource(R.string.tartarus_freegate_search)) },
+            placeholder = { Text(text = stringResource(R.string.tartarus_freegate_search), fontSize = 14.sp) },
+            textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
             leadingIcon = {
                 Icon(
                     painter = painterResource(R.drawable.ic_search_24dp),
                     contentDescription = null,
-                    tint = TartarusMuted
+                    tint = TartarusMuted,
+                    modifier = Modifier.size(20.dp)
                 )
             },
             singleLine = true,
@@ -907,20 +1030,20 @@ private fun TartarusFreeGateTab(
                 disabledContainerColor = TartarusSearchBg,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
-                cursorColor = TartarusNavy
+                cursorColor = TartarusAccent
             ),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp)
         )
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             TartarusChip(
                 labelRes = R.string.tartarus_freegate_all,
@@ -936,16 +1059,20 @@ private fun TartarusFreeGateTab(
             }
         }
 
+        // Chain UI hidden 2026-12-13 (Matin: shelved, keep code
+        // aside). Force OFF so a mode picked in the test build
+        // cannot stay active with no way to turn it off.
+        LaunchedEffect(Unit) { TartarusChain.setMode(TartarusChain.Mode.OFF) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.tartarus_tab_freegate),
                 color = TartarusInk,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
@@ -955,12 +1082,12 @@ private fun TartarusFreeGateTab(
             // latency from Matin's phone.
             Text(
                 text = stringResource(R.string.tartarus_test_tcp),
-                color = TartarusNavy,
-                fontSize = 13.sp,
+                color = TartarusAccent,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .clickable(onClick = onTest)
-                    .padding(end = 16.dp)
+                    .padding(end = 14.dp, top = 4.dp, bottom = 4.dp)
             )
             // Diagnostics opens the SoftEther log screen (build 26):
             // build 25 (full-duplex) did NOT fix the stall, so instead
@@ -968,12 +1095,12 @@ private fun TartarusFreeGateTab(
             // lines from here and sends them to Muse.
             Text(
                 text = stringResource(R.string.tartarus_diagnostics),
-                color = TartarusNavy,
-                fontSize = 13.sp,
+                color = TartarusAccent,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .clickable(onClick = { showDiagnostics = true })
-                    .padding(end = 16.dp)
+                    .padding(end = 14.dp, top = 4.dp, bottom = 4.dp)
             )
             if (panelSyncState == PanelSyncState.Refreshing) {
                 Text(
@@ -984,10 +1111,10 @@ private fun TartarusFreeGateTab(
             } else {
                 Text(
                     text = stringResource(R.string.tartarus_refresh),
-                    color = TartarusNavy,
-                    fontSize = 13.sp,
+                    color = TartarusAccent,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable(onClick = onRefresh)
+                    modifier = Modifier.clickable(onClick = onRefresh).padding(top = 4.dp, bottom = 4.dp)
                 )
             }
         }
@@ -1075,8 +1202,8 @@ private fun TartarusDiagnosticsDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(520.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.White)
+                .clip(RoundedCornerShape(12.dp))
+                .background(TartarusSurface)
                 .padding(16.dp)
         ) {
             Text(
@@ -1119,14 +1246,14 @@ private fun TartarusDiagnosticsDialog(
                 ) {
                     Text(
                         text = stringResource(R.string.tartarus_diagnostics_copy),
-                        color = TartarusNavy,
+                        color = TartarusAccent,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 TextButton(onClick = { refreshKey++ }) {
                     Text(
                         text = stringResource(R.string.tartarus_diagnostics_refresh),
-                        color = TartarusNavy,
+                        color = TartarusAccent,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -1134,7 +1261,7 @@ private fun TartarusDiagnosticsDialog(
                 TextButton(onClick = onClose) {
                     Text(
                         text = stringResource(R.string.tartarus_diagnostics_close),
-                        color = TartarusNavy,
+                        color = TartarusAccent,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -1161,20 +1288,20 @@ private fun TartarusChip(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) TartarusNavy else Color.White)
+            .background(if (selected) TartarusNavy else TartarusSurface)
             .border(
                 1.dp,
                 if (selected) TartarusNavy else TartarusDivider,
-                RoundedCornerShape(16.dp)
+                RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = stringResource(labelRes),
             color = if (selected) Color.White else TartarusInk,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
         )
     }
@@ -1187,25 +1314,25 @@ private fun TartarusCountryHeader(group: TartarusFreeGate.FreeGateCountryGroup) 
         modifier = Modifier
             .fillMaxWidth()
             .background(TartarusSectionBg)
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = TartarusFreeGate.countryFlagEmoji(group.countryCode),
-            fontSize = 18.sp,
-            modifier = Modifier.padding(end = 8.dp)
+            fontSize = 15.sp,
+            modifier = Modifier.padding(end = 6.dp)
         )
         Text(
             text = group.country,
             color = TartarusInk,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f)
         )
         Text(
             text = stringResource(R.string.tartarus_freegate_count, group.servers.size),
             color = TartarusMuted,
-            fontSize = 13.sp
+            fontSize = 12.sp
         )
     }
 }
@@ -1241,7 +1368,7 @@ private fun TartarusCustomTab(
             )
             Text(
                 text = stringResource(R.string.tartarus_test),
-                color = TartarusNavy,
+                color = TartarusAccent,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
@@ -1253,7 +1380,7 @@ private fun TartarusCustomTab(
                     Icon(
                         painter = painterResource(R.drawable.ic_add_24dp),
                         contentDescription = stringResource(R.string.acc_add),
-                        tint = TartarusNavy
+                        tint = TartarusAccent
                     )
                 }
                 DropdownMenu(
@@ -1354,7 +1481,7 @@ private fun TartarusSettingsRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFFF9FAFB))
+            .background(TartarusCardBg)
             .border(1.dp, TartarusDivider, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -1363,7 +1490,7 @@ private fun TartarusSettingsRow(
             Icon(
                 painter = painterResource(destination.iconRes),
                 contentDescription = null,
-                tint = TartarusNavy,
+                tint = TartarusAccent,
                 modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -1378,7 +1505,7 @@ private fun TartarusSettingsRow(
             )
             Text(
                 text = "›",
-                color = TartarusNavy,
+                color = TartarusAccent,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -1386,6 +1513,52 @@ private fun TartarusSettingsRow(
     }
 }
 
+
+
+/** Framed card (approved 2026-12-13 design): tidy bordered box on
+ * the card background, dark-mode palette. */
+@Composable
+private fun TartarusFramedCard(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(TartarusCardBg)
+            .border(1.dp, TartarusDivider, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) { content() }
+}
+
+/** Connect/Disconnect as a prominent rounded navy button inside a
+ * small card box (approved design), replacing the plain text link. */
+@Composable
+private fun TartarusConnectBox(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(TartarusCardBg)
+            .border(1.dp, TartarusDivider, RoundedCornerShape(16.dp))
+            .padding(10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(TartarusNavy)
+                .clickable { onClick() }
+                .padding(vertical = 12.dp)
+        )
+    }
+}
 
 /**
  * Masque tab (TEST build, foxy-test branch): Aether gool — a WireGuard
@@ -1396,9 +1569,14 @@ private fun TartarusSettingsRow(
  * MainAction.ToggleMasque (stock AETHER profile, see [TartarusMasque]).
  */
 @Composable
-private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
-    var country by rememberSaveable { mutableStateOf<String?>(null) }
-    var transport by rememberSaveable { mutableStateOf(TartarusMasque.Transport.AUTO.name) }
+private fun TartarusMasqueTab(
+    onAction: (MainAction) -> Unit,
+    country: String?,
+    transport: String,
+    masqueRunning: Boolean,
+    onCountryChange: (String?) -> Unit,
+    onTransportChange: (String) -> Unit
+) {
     var showDiagnostics by remember { mutableStateOf(false) }
 
     Column(
@@ -1411,7 +1589,7 @@ private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
     ) {
         Text(
             text = stringResource(R.string.tartarus_masque_title),
-            color = TartarusNavy,
+            color = TartarusAccent,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
@@ -1422,9 +1600,10 @@ private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
             fontSize = 14.sp,
             textAlign = TextAlign.Center
         )
+        TartarusFramedCard {
         Text(
             text = stringResource(R.string.tartarus_masque_country),
-            color = TartarusNavy,
+            color = TartarusAccent,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold
         )
@@ -1433,20 +1612,29 @@ private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
                 val selected = country == choice
                 Text(
                     text = choice ?: stringResource(R.string.tartarus_masque_auto),
-                    color = if (selected) Color.White else TartarusNavy,
+                    color = if (selected) Color.White else TartarusAccent,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (selected) TartarusNavy else TartarusSectionBg)
-                        .clickable { country = choice }
+                        .clickable {
+                                onCountryChange(choice)
+                                if (masqueRunning && choice != country) {
+                                    onAction(
+                                        MainAction.ToggleMasque(
+                                            choice, transport, forceRestart = true
+                                        )
+                                    )
+                                }
+                            }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 )
             }
         }
         Text(
             text = stringResource(R.string.tartarus_masque_transport),
-            color = TartarusNavy,
+            color = TartarusAccent,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold
         )
@@ -1459,19 +1647,29 @@ private fun TartarusMasqueTab(onAction: (MainAction) -> Unit) {
                         TartarusMasque.Transport.H3 -> "H3"
                         TartarusMasque.Transport.H2 -> "H2"
                     },
-                    color = if (selected) Color.White else TartarusNavy,
+                    color = if (selected) Color.White else TartarusAccent,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (selected) TartarusNavy else TartarusSectionBg)
-                        .clickable { transport = choice.name }
+                        .clickable {
+                                onTransportChange(choice.name)
+                                if (masqueRunning && choice.name != transport) {
+                                    onAction(
+                                        MainAction.ToggleMasque(
+                                            country, choice.name, forceRestart = true
+                                        )
+                                    )
+                                }
+                            }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 )
             }
         }
-        TextButton(onClick = { onAction(MainAction.ToggleMasque(country, transport)) }) {
-            Text(stringResource(R.string.tartarus_masque_connect))
+        }
+        TartarusConnectBox(stringResource(R.string.tartarus_masque_connect)) {
+            onAction(MainAction.ToggleMasque(country, transport))
         }
         TextButton(onClick = { showDiagnostics = true }) {
             Text(stringResource(R.string.tartarus_masque_diagnostics))
@@ -1512,6 +1710,7 @@ private fun TartarusFoxyTab(
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
+    var showBrowserSignIn by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { TartarusFoxy.ensureCore(context) }
 
@@ -1525,7 +1724,7 @@ private fun TartarusFoxyTab(
     ) {
         Text(
             text = stringResource(R.string.tartarus_foxy_title),
-            color = TartarusNavy,
+            color = TartarusAccent,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
@@ -1544,19 +1743,35 @@ private fun TartarusFoxyTab(
                 textAlign = TextAlign.Center
             )
         }
+        if (foxyState !is TartarusFoxy.FoxyState.Ready &&
+            foxyState !is TartarusFoxy.FoxyState.NeedCode
+        ) {
+            TextButton(onClick = { showBrowserSignIn = true }) {
+                Text(stringResource(R.string.tartarus_foxy_sign_in_browser))
+            }
+        }
+        if (showBrowserSignIn) {
+            FoxyBrowserSignInDialog(
+                email = email,
+                upstream = TartarusFoxy.upstreamAddress(
+                    xrayRunning, selectedGuid, SettingsManager.getSocksPort()
+                ),
+                foxyState = foxyState,
+                onClose = { showBrowserSignIn = false }
+            )
+        }
         when (val state = foxyState) {
             is TartarusFoxy.FoxyState.Ready -> {
                 Text(
                     text = state.email,
-                    color = TartarusNavy,
+                    color = TartarusAccent,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
-                if (state.quotaText.isNotBlank()) {
-                    Text(text = state.quotaText, color = TartarusMuted, fontSize = 14.sp)
-                }
-                TextButton(onClick = { onAction(MainAction.ToggleFoxy) }) {
-                    Text(stringResource(R.string.tartarus_foxy_connect))
+                FoxyQuotaCard(state)
+                FoxyLocationPicker()
+                TartarusConnectBox(stringResource(R.string.tartarus_foxy_connect)) {
+                    onAction(MainAction.ToggleFoxy)
                 }
                 TextButton(onClick = { TartarusFoxy.signOut() }) {
                     Text(stringResource(R.string.tartarus_foxy_sign_out))
@@ -1679,6 +1894,394 @@ private fun TartarusFoxyTab(
     }
 }
 
+
+/**
+ * Foxy quota card: used / limit with a progress bar and remaining,
+ * from the core account usage (remaining_bytes / limit_bytes).
+ * Hidden when the core reports no limit.
+ */
+@Composable
+private fun FoxyQuotaCard(state: TartarusFoxy.FoxyState.Ready) {
+    if (state.limitBytes <= 0) return
+    val usedBytes = (state.limitBytes - state.remainingBytes).coerceAtLeast(0)
+    val fraction = (usedBytes.toFloat() / state.limitBytes.toFloat())
+        .coerceIn(0f, 1f)
+    fun gb(bytes: Long) = "%.1f".format(bytes / 1_000_000_000.0)
+    TartarusFramedCard {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.tartarus_foxy_quota),
+                color = TartarusAccent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = stringResource(
+                    R.string.tartarus_foxy_quota_used,
+                    gb(usedBytes), gb(state.limitBytes)
+                ),
+                color = TartarusMuted,
+                fontSize = 13.sp
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(TartarusSectionBg)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        if (fraction >= 0.9f) TartarusAlert else TartarusAccent
+                    )
+            )
+        }
+        Text(
+            text = stringResource(
+                R.string.tartarus_foxy_quota_remaining, gb(state.remainingBytes)
+            ) + if (state.resetDate.isNotBlank()) " · ${state.resetDate}" else "",
+            color = TartarusMuted,
+            fontSize = 13.sp
+        )
+    }
+}
+
+/**
+ * Foxy location picker (approved 2026-12-13 design): framed card,
+ * search field, Recommended/Fastest pinned chips, then a scrollable
+ * compact country list (flag + name + ping, selected navy + check).
+ * A tap persists the choice and POSTs it to the core, which
+ * restarts its engine when changed.
+ */
+@Composable
+private fun FoxyLocationPicker() {
+    val locations by TartarusFoxy.locations.collectAsStateWithLifecycle()
+    val selected by TartarusFoxy.location.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(locations, query) {
+        TartarusFoxy.filterLocations(locations.filter { !it.recommended }, query)
+    }
+
+    LaunchedEffect(Unit) { TartarusFoxy.loadLocations() }
+
+    TartarusFramedCard {
+        Text(
+            text = stringResource(R.string.tartarus_foxy_location),
+            color = TartarusAccent,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth()
+        )
+        TextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.tartarus_foxy_location_search),
+                    fontSize = 14.sp
+                )
+            },
+            textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
+            leadingIcon = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_search_24dp),
+                    contentDescription = null,
+                    tint = TartarusMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+            },
+            singleLine = true,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = TartarusSearchBg,
+                unfocusedContainerColor = TartarusSearchBg,
+                disabledContainerColor = TartarusSearchBg,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                cursorColor = TartarusAccent
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FoxyLocationChip(
+                label = stringResource(R.string.tartarus_foxy_location_recommended),
+                selected = selected.isEmpty()
+            ) { TartarusFoxy.setLocation("") }
+            FoxyLocationChip(
+                label = stringResource(R.string.tartarus_foxy_location_fastest),
+                selected = selected == "fastest"
+            ) { TartarusFoxy.setLocation("fastest") }
+        }
+        if (locations.isEmpty()) {
+            Text(
+                text = stringResource(R.string.tartarus_foxy_locations_loading),
+                color = TartarusMuted,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+            ) {
+                items(filtered, key = { it.code }) { loc ->
+                    val isSelected = selected.equals(loc.code, true)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isSelected) TartarusNavy else Color.Transparent
+                            )
+                            .clickable { TartarusFoxy.setLocation(loc.code) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = TartarusFreeGate.countryFlagEmoji(loc.code),
+                            fontSize = 16.sp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = loc.name,
+                            color = if (isSelected) Color.White else TartarusInk,
+                            fontSize = 14.sp,
+                            fontWeight = if (isSelected) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Normal
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (loc.pingMs > 0) {
+                            Text(
+                                text = "${loc.pingMs} ms",
+                                color = if (isSelected) Color.White else TartarusMuted,
+                                fontSize = 12.sp
+                            )
+                        }
+                        if (isSelected) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "✓",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FoxyLocationChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = if (selected) Color.White else TartarusAccent,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) TartarusNavy else TartarusSectionBg)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    )
+}
+
+/**
+ * Browser sign-in (Arman v1.0.24 pattern): Mozilla's own page in a
+ * WebView; its WebChannel fxaccounts:login message carries the
+ * session token to the core. The page stays open while the core
+ * waits for Mozilla to confirm (codes are entered in the page).
+ * Traffic exits through the core's sign-in proxy, which follows the
+ * applied upstream (connected Servers profile). The session token
+ * is never logged or stored by the app.
+ */
+@Composable
+private fun FoxyBrowserSignInDialog(
+    email: String,
+    upstream: String?,
+    foxyState: TartarusFoxy.FoxyState,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var proxySet by remember { mutableStateOf(false) }
+    var lastToken by remember { mutableStateOf("") }
+
+    fun clearProxy() {
+        if (proxySet && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            ProxyController.getInstance().clearProxyOverride(
+                { it.run() }, { }
+            )
+        }
+        proxySet = false
+        TartarusFoxy.closeSignInProxy()
+    }
+
+    // Core finished (account ready or failed): close the page.
+    LaunchedEffect(foxyState) {
+        if (lastToken.isNotEmpty() &&
+            (foxyState is TartarusFoxy.FoxyState.Ready ||
+                foxyState is TartarusFoxy.FoxyState.Failed)
+        ) {
+            onClose()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.destroy()
+            clearProxy()
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(TartarusSurface)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.tartarus_foxy_sign_in_browser),
+                    color = TartarusAccent,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onClose) {
+                    Text(stringResource(R.string.tartarus_foxy_cancel))
+                }
+            }
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        webView = this
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        // accounts.firefox.com only speaks WebChannel
+                        // to what looks like Firefox.
+                        settings.userAgentString =
+                            "Mozilla/5.0 (Android 14; Mobile; rv:145.0) " +
+                                "Gecko/145.0 Firefox/145.0"
+                        addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun postMessage(raw: String) {
+                                    // Strict origin: only Mozilla's
+                                    // account page may hand us a session.
+                                    val host = runCatching {
+                                        Uri.parse(url).host
+                                    }.getOrNull()
+                                    if (host != "accounts.firefox.com") return
+                                    when (val action =
+                                        TartarusFoxy.webChannelAction(raw)) {
+                                        is TartarusFoxy.WebChannelAction.Reply ->
+                                            post { evaluateJavascript(action.js, null) }
+                                        is TartarusFoxy.WebChannelAction.Login -> {
+                                            if (action.sessionToken == lastToken) return
+                                            lastToken = action.sessionToken
+                                            TartarusFoxy.browserSignIn(
+                                                action.email.ifBlank { email },
+                                                action.sessionToken,
+                                                upstream
+                                            )
+                                        }
+                                        null -> Unit
+                                    }
+                                }
+                            },
+                            "TartarusFxa"
+                        )
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean {
+                                val host = request?.url?.host ?: return true
+                                // Stay on Mozilla account pages.
+                                return !(host == "accounts.firefox.com" ||
+                                    host.endsWith(".firefox.com") ||
+                                    host.endsWith(".mozilla.org") ||
+                                    host.endsWith(".mozilla.com"))
+                            }
+
+                            override fun onPageStarted(
+                                view: WebView?, url: String?,
+                                favicon: android.graphics.Bitmap?
+                            ) {
+                                view?.evaluateJavascript(
+                                    TartarusFoxy.WEB_CHANNEL_HOOK_JS, null
+                                )
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                view?.evaluateJavascript(
+                                    TartarusFoxy.WEB_CHANNEL_HOOK_JS, null
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    // Open the core sign-in proxy and point the WebView at it BEFORE
+    // the first page load, so the page exits via upstream (Sweden).
+    LaunchedEffect(webView) {
+        val view = webView ?: return@LaunchedEffect
+        val address = TartarusFoxy.openSignInProxy(upstream)
+        if (address != null &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
+        ) {
+            ProxyController.getInstance().setProxyOverride(
+                ProxyConfig.Builder().addProxyRule(address).build(),
+                { it.run() },
+                {
+                    proxySet = true
+                    view.loadUrl(foxyBrowserSignInUrl(email))
+                }
+            )
+        } else {
+            view.loadUrl(foxyBrowserSignInUrl(email))
+        }
+    }
+}
+
+private fun foxyBrowserSignInUrl(email: String): String {
+    val builder = Uri.parse("https://accounts.firefox.com/").buildUpon()
+        .appendQueryParameter("context", "fx_desktop_v3")
+        .appendQueryParameter("service", "sync")
+        .appendQueryParameter("action", "email")
+    if (email.isNotBlank()) builder.appendQueryParameter("email", email.trim())
+    return builder.build().toString()
+}
+
 @Composable
 private fun FoxySignInForm(
     email: String,
@@ -1748,7 +2351,7 @@ private fun TartarusServerRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (isSelected) TartarusSelectedBg else Color.White)
+            .background(if (isSelected) TartarusSelectedBg else TartarusSurface)
             .then(
                 if (onSelect != null) {
                     Modifier.clickable { onSelect(row.guid) }
@@ -1764,7 +2367,7 @@ private fun TartarusServerRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                TartarusBidiText(
                     text = row.remarks,
                     color = TartarusInk,
                     fontSize = 17.sp,
@@ -1883,77 +2486,60 @@ private fun TartarusFreeServerRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (isSelected) TartarusSelectedBg else Color.White)
+            .background(if (isSelected) TartarusSelectedBg else TartarusSurface)
             .clickable { onSelect(server.id) }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = TartarusFreeGate.countryFlagEmoji(server.countryCode),
-                fontSize = 28.sp,
-                modifier = Modifier.padding(end = 12.dp)
+                fontSize = 20.sp,
+                modifier = Modifier.padding(end = 8.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                TartarusBidiText(
                     text = server.name,
                     color = TartarusInk,
-                    fontSize = 17.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = listOfNotNull(
                         server.country.takeIf { it.isNotBlank() },
-                        transport
+                        transport,
+                        scoreText.takeIf { it.isNotEmpty() }
                     ).joinToString(" • "),
                     color = TartarusMuted,
-                    fontSize = 13.sp,
+                    fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (scoreText.isNotEmpty() || pingText.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (scoreText.isNotEmpty()) {
-                            Text(
-                                text = scoreText,
-                                color = TartarusOrange,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
-                        if (pingText.isNotEmpty()) {
-                            Text(
-                                text = pingText,
-                                // Matin's call: green up to 230 ms, red
-                                // above it (no yellow — it reads badly).
-                                color = if ((pingMs ?: 0) > 230) TartarusAlert else TartarusGreen,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
+            }
+            if (pingText.isNotEmpty()) {
+                Text(
+                    text = pingText,
+                    // Matin's call: green up to 230 ms, red above it
+                    // (no yellow — it reads badly).
+                    color = if ((pingMs ?: 0) > 230) TartarusAlert else TartarusGreen,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
             }
             if (isSelected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_fab_check),
-                    // Decorative: the gold background already marks the
-                    // selection.
                     contentDescription = null,
                     tint = TartarusOrange,
                     modifier = Modifier
-                        .size(36.dp)
-                        .padding(7.dp)
+                        .size(28.dp)
+                        .padding(5.dp)
                 )
             }
         }

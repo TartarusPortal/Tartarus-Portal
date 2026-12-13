@@ -53,6 +53,18 @@ object TartarusMasque {
     internal fun nat64Of(country: String?): String? =
         country?.trim()?.uppercase()?.takeIf { it in setOf("NL", "GB", "FI", "US") }
 
+    enum class ToggleDecision { STOP, START }
+
+    /** FAB/tab toggle: stop only when Masque is the running engine
+     * and this is not a chip-change reconnect. */
+    internal fun toggleDecision(
+        isRunning: Boolean,
+        masqueSelected: Boolean,
+        forceRestart: Boolean
+    ): ToggleDecision =
+        if (isRunning && masqueSelected && !forceRestart) ToggleDecision.STOP
+        else ToggleDecision.START
+
     /**
      * Creates/refreshes the synthetic gool profile for [country]
      * (null = Auto) and selects it. Returns its GUID.

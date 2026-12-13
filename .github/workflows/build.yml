@@ -115,6 +115,15 @@ jobs:
       run: |
         python3 V2rayNG/gradle/patch-softether-no-udp-race.py
 
+    - name: Patch SoftEther TLS SNI override (chain forwarder)
+      # Chain mode dials 127.0.0.1:<forwarder>; without this the TLS
+      # ClientHello SNI is "127.0.0.1" and the VPN Gate server never
+      # answers (2026-12-13 phone log: 214 B up, 0 B down). Adds
+      # ConnectionConfig.tlsServerName (null = direct, unchanged) and
+      # uses it for SNI while the socket dials the forwarder.
+      run: |
+        python3 V2rayNG/gradle/patch-softether-tls-sni.py
+
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
       with:
@@ -141,16 +150,47 @@ jobs:
     # Tartarus Portal: the SoftEther native build needs prebuilt OpenSSL.
     # The module's CMake expects libssl.a/libcrypto.a in
     # V2rayNG/softether/src/main/jniLibs/<ABI>/ and the generated
-    # openssl/configuration.h in the openssl submodule — both are produced
+    # headers in the openssl submodule's include/openssl directory
+    # — all are produced
     # by the module's own build-openssl-android.sh (Configure + make).
     # Without this step the CMake build fails with
     # "fatal error: 'openssl/configuration.h' file not found" (build 19).
     # It builds OpenSSL for all 4 ABIs with NDK 29 (matching the
     # module's ndkVersion) and adds several minutes to the build.
+    # OpenSSL for all 4 ABIs is several minutes of every build and only
+    # changes with the softether submodule / NDK 29. Cache the built
+    # .a files + the whole generated include/openssl header directory;
+    # exact-hit skips the build. (v3 key: v1/v2 cached individual
+    # generated headers — configuration.h, then +opensslv.h — but
+    # Configure generates more (e.g. safestack.h), so a cache hit
+    # skipped the OpenSSL build and CMake then failed on the next
+    # missing generated header — runs 49088664861, 49097483232.
+    # Caching the directory covers every generated header.)
+    - name: Restore cached OpenSSL (SoftEther)
+      id: cache-openssl-restore
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          V2rayNG/softether/src/main/jniLibs
+          V2rayNG/softether/src/main/cpp/openssl/include/openssl
+        key: openssl-softether-v3-${{ runner.os }}-ndk29.0.14206865-${{ hashFiles('.git/modules/V2rayNG/softether/HEAD') }}
+        restore-keys: |
+          openssl-softether-v3-${{ runner.os }}-ndk29.0.14206865-
+
     - name: Build OpenSSL for SoftEther
+      if: steps.cache-openssl-restore.outputs.cache-hit != 'true'
       run: |
         export ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/29.0.14206865
         bash V2rayNG/softether/src/main/cpp/build-openssl-android.sh
+
+    - name: Save OpenSSL (SoftEther)
+      if: steps.cache-openssl-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          V2rayNG/softether/src/main/jniLibs
+          V2rayNG/softether/src/main/cpp/openssl/include/openssl
+        key: openssl-softether-v3-${{ runner.os }}-ndk29.0.14206865-${{ hashFiles('.git/modules/V2rayNG/softether/HEAD') }}
 
     - name: Restore cached libhevtun
       id: cache-libhevtun-restore
@@ -158,6 +198,8 @@ jobs:
       with:
         path: ${{ github.workspace }}/libs
         key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh') }}
+        restore-keys: |
+          libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-
 
     - name: Build libhevtun
       if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
@@ -184,6 +226,8 @@ jobs:
       with:
         path: ${{ github.workspace }}/libs-aether
         key: libaether-${{ runner.os }}-${{ env.NDK_HOME }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('.git/modules/aether/HEAD') }}-${{ hashFiles('compile-aether.sh') }}
+        restore-keys: |
+          libaether-${{ runner.os }}-${{ env.NDK_HOME }}-
 
     - name: Build libaether
       if: steps.cache-libaether-restore.outputs.cache-hit != 'true'
@@ -212,6 +256,8 @@ jobs:
       with:
         path: ${{ github.workspace }}/libs-psiphon
         key: psiphon-${{ runner.os }}-${{ env.GO_VERSION }}-${{ hashFiles('aether/psiphon-build.sh') }}-${{ hashFiles('compile-psiphon.sh') }}
+        restore-keys: |
+          psiphon-${{ runner.os }}-${{ env.GO_VERSION }}-
 
     - name: Build the Psiphon client
       if: steps.cache-psiphon-restore.outputs.cache-hit != 'true'
@@ -233,6 +279,8 @@ jobs:
       with:
         path: ${{ github.workspace }}/libs-pt
         key: pt-${{ runner.os }}-${{ env.GO_VERSION }}-${{ hashFiles('aether/pt-build.sh') }}-${{ hashFiles('compile-pt.sh') }}
+        restore-keys: |
+          pt-${{ runner.os }}-${{ env.GO_VERSION }}-
 
     - name: Build the pluggable transport
       if: steps.cache-pt-restore.outputs.cache-hit != 'true'
@@ -249,9 +297,20 @@ jobs:
     # TEST (foxy-test): build the Firefox VPN core (arman-vpn-client,
     # GPL-3.0, pinned tag) as libfxcore.so. Our runner (fxcore/) is
     # copied into the upstream module because its packages are internal.
+    - name: Restore cached Foxy core
+      id: cache-fxcore-restore
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ github.workspace }}/libs-fx
+        key: fxcore-${{ runner.os }}-go${{ env.GO_VERSION }}-arman-v1.0.24-${{ hashFiles('fxcore/main.go', 'fxcore/extra-roots.pem', 'fxcore/patch-captcha-timeout.py') }}
+        restore-keys: |
+          fxcore-${{ runner.os }}-go${{ env.GO_VERSION }}-arman-v1.0.24-
+
     - name: Build Foxy core (libfxcore.so)
+      if: steps.cache-fxcore-restore.outputs.cache-hit != 'true'
       run: |
         git clone --depth 1 --branch v1.0.24 https://github.com/armanlife/arman-vpn-client fx-src
+        python3 fxcore/patch-captcha-timeout.py fx-src/core
         mkdir -p fx-src/core/cmd/fxcore
         cp fxcore/main.go fxcore/extra-roots.pem fx-src/core/cmd/fxcore/
         mkdir -p libs-fx/arm64-v8a
@@ -260,6 +319,13 @@ jobs:
           -ldflags "-s -w -buildid=" \
           -o "$GITHUB_WORKSPACE/libs-fx/arm64-v8a/libfxcore.so" ./cmd/fxcore
         ls -l "$GITHUB_WORKSPACE/libs-fx/arm64-v8a"
+
+    - name: Save Foxy core
+      if: steps.cache-fxcore-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ github.workspace }}/libs-fx
+        key: fxcore-${{ runner.os }}-go${{ env.GO_VERSION }}-arman-v1.0.24-${{ hashFiles('fxcore/main.go', 'fxcore/extra-roots.pem', 'fxcore/patch-captcha-timeout.py') }}
 
     - name: Stage the native libraries
       run: |
@@ -275,14 +341,30 @@ jobs:
     # of a local exit. Stage the upstream official Android arm64
     # binary as libaether.so (arm64 is the only published ABI),
     # sha256-pinned; Psiphon/lyrebird keep the locally built ones.
+    - name: Restore cached Aether 2.5.0 tarball
+      id: cache-aether250-restore
+      uses: actions/cache/restore@v6
+      with:
+        path: /tmp/aether-android-arm64.tar.gz
+        key: aether250-${{ runner.os }}-v2.5.0-24e5ada7cab528da
+
     - name: Stage Aether 2.5.0 core (libaether.so, arm64)
       run: |
-        curl -fsSL -o /tmp/aether-android-arm64.tar.gz \
-          https://github.com/CluvexStudio/Aether/releases/download/v2.5.0/aether-android-arm64.tar.gz
+        if [ ! -f /tmp/aether-android-arm64.tar.gz ]; then
+          curl -fsSL -o /tmp/aether-android-arm64.tar.gz \
+            https://github.com/CluvexStudio/Aether/releases/download/v2.5.0/aether-android-arm64.tar.gz
+        fi
         echo "24e5ada7cab528da4c876c6686c3b67f3500a70e4a146139f18a620800c12c5f  /tmp/aether-android-arm64.tar.gz" | sha256sum -c -
         mkdir -p /tmp/aether250 && tar -xzf /tmp/aether-android-arm64.tar.gz -C /tmp/aether250 aether
         install -m 755 /tmp/aether250/aether V2rayNG/app/libs/arm64-v8a/libaether.so
         ls -l V2rayNG/app/libs/arm64-v8a/libaether.so
+
+    - name: Save Aether 2.5.0 tarball
+      if: steps.cache-aether250-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: /tmp/aether-android-arm64.tar.gz
+        key: aether250-${{ runner.os }}-v2.5.0-24e5ada7cab528da
 
     # Psiphon's client starts with the newest server list the build could fetch, so a fresh install has
     # servers before it can reach the list on its own; see fetch-psiphon-servers.sh.
@@ -298,13 +380,36 @@ jobs:
         echo "CURRENT_TAG=$CURRENT_TAG" >> $GITHUB_ENV
         popd
 
+    - name: Restore cached libv2ray
+      id: cache-libv2ray-restore
+      uses: actions/cache/restore@v6
+      with:
+        path: /tmp/libv2ray-cache
+        key: libv2ray-${{ runner.os }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
+        restore-keys: |
+          libv2ray-${{ runner.os }}-
+
     - name: Download libv2ray
+      if: steps.cache-libv2ray-restore.outputs.cache-hit != 'true'
       uses: robinraju/release-downloader@v1.13
       with:
         repository: 'patterniha/AndroidLibXrayLite'
         tag: ${{ env.CURRENT_TAG }}
         fileName: 'libv2ray.aar'
-        out-file-path: V2rayNG/app/libs/
+        out-file-path: /tmp/libv2ray-cache/
+
+    - name: Save libv2ray
+      if: steps.cache-libv2ray-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: /tmp/libv2ray-cache
+        key: libv2ray-${{ runner.os }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
+
+    - name: Stage libv2ray
+      run: |
+        mkdir -p V2rayNG/app/libs
+        cp /tmp/libv2ray-cache/libv2ray.aar V2rayNG/app/libs/
+        ls -l V2rayNG/app/libs/libv2ray.aar
 
     # PRIVATE TEST ONLY (foxy-test): swap in mirage-sni libgojni if parent
     # provided MIRAGE_LIBGOJNI_URL secret (private hosting) — never on my-releases.
@@ -331,6 +436,11 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '21'
+        cache: 'gradle'
+        cache-dependency-path: |
+          V2rayNG/**/*.gradle.kts
+          V2rayNG/gradle/*.toml
+          V2rayNG/gradle/wrapper/gradle-wrapper.properties
 
     - name: Free disk space
       run: |

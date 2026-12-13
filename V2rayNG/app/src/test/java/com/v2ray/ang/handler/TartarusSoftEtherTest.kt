@@ -106,4 +106,24 @@ class TartarusSoftEtherTest {
         val config = TartarusSoftEther.buildConnectionConfig(server, "203.0.113.11")
         assertEquals(443, config.serverPort)
     }
+
+    @Test
+    fun buildConnectionConfigChainKeepsRealHostAsTlsSni() {
+        // Chain dials the 127.0.0.1 forwarder, but the TLS SNI must stay
+        // the real FreeGate host or the server drops the handshake.
+        val config = TartarusSoftEther.buildConnectionConfig(
+            freeServer(), "127.0.0.1",
+            port = 46067,
+            excludedApps = listOf("com.tartarus.portal.fdroid"),
+            tlsServerName = "203.0.113.10",
+        )
+        assertEquals("127.0.0.1", config.serverHost)
+        assertEquals(46067, config.serverPort)
+        assertEquals("203.0.113.10", config.tlsServerName)
+        assertEquals(443, config.tlsServerPort)
+        // Direct stays unchanged: no SNI override.
+        val direct = TartarusSoftEther.buildConnectionConfig(freeServer(), "203.0.113.10")
+        assertEquals(null, direct.tlsServerName)
+        assertEquals(null, direct.tlsServerPort)
+    }
 }

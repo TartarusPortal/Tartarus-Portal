@@ -895,12 +895,21 @@
     <string name="tartarus_foxy_email">Firefox account email</string>
     <string name="tartarus_foxy_password">Password</string>
     <string name="tartarus_foxy_sign_in">Sign in</string>
+    <string name="tartarus_foxy_sign_in_browser">Sign in with browser (Mozilla page)</string>
     <string name="tartarus_foxy_signing_in">Signing in…</string>
     <string name="tartarus_foxy_code">Verification code</string>
     <string name="tartarus_foxy_captcha">Characters in the CAPTCHA image</string>
     <string name="tartarus_foxy_submit_code">Submit code</string>
     <string name="tartarus_foxy_connect">Connect / Disconnect</string>
     <string name="tartarus_foxy_sign_out">Sign out</string>
+    <string name="tartarus_foxy_location">Location</string>
+    <string name="tartarus_foxy_location_recommended">Recommended</string>
+    <string name="tartarus_foxy_location_fastest">Fastest</string>
+    <string name="tartarus_foxy_locations_loading">Loading locations…</string>
+    <string name="tartarus_foxy_location_search">Search location</string>
+    <string name="tartarus_foxy_quota">Usage</string>
+    <string name="tartarus_foxy_quota_used">%1$s / %2$s GB used</string>
+    <string name="tartarus_foxy_quota_remaining">%1$s GB remaining</string>
     <string name="tartarus_foxy_failed">Foxy failed</string>
     <string name="tartarus_foxy_not_installed">Foxy core is not in this build</string>
     <string name="tartarus_foxy_credit">Foxy core: arman-vpn-client by armanlife (GPL-3.0). Unofficial client; not made or endorsed by Mozilla.</string>
@@ -917,4 +926,11 @@
     <string name="tartarus_masque_timeout">Masque did not connect in 2 minutes — open Diagnostics in the Masque tab and send the log</string>
     <string name="tartarus_masque_diagnostics">Diagnostics (core log)</string>
     <string name="tartarus_masque_transport">Transport</string>
+    <string name="tartarus_chain_off">Chain: Off</string>
+    <string name="tartarus_chain_via_server">Chain: Server » FreeGate</string>
+    <string name="tartarus_chain_via_aether">Chain: Aether » FreeGate</string>
+    <string name="tartarus_chain_hint">Transport connects first, FreeGate exits. Pick the transport server in Servers first.</string>
+    <string name="tartarus_chain_pick_server">Pick a server in the Servers tab first</string>
+    <string name="tartarus_chain_no_server">FreeGate server has no address</string>
+    <string name="tartarus_chain_transport_failed">Chain transport did not connect</string>
 </resources>

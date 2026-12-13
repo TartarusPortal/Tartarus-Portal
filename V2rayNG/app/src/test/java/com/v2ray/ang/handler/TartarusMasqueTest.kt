@@ -120,4 +120,25 @@ class TartarusMasqueTest {
         assertTrue(AetherCoreManager.needsInfoLines(listOf("--masque-sni", "chatgpt.com")))
         assertFalse(AetherCoreManager.needsInfoLines(listOf("--protocol", "wg")))
     }
+
+    @Test
+    fun toggleDecision_stopOnlyWhenMasqueRunningAndNotRestart() {
+        assertEquals(
+            TartarusMasque.ToggleDecision.STOP,
+            TartarusMasque.toggleDecision(true, true, false)
+        )
+        // Chip change while connected reconnects with the new choice.
+        assertEquals(
+            TartarusMasque.ToggleDecision.START,
+            TartarusMasque.toggleDecision(true, true, true)
+        )
+        assertEquals(
+            TartarusMasque.ToggleDecision.START,
+            TartarusMasque.toggleDecision(false, true, false)
+        )
+        assertEquals(
+            TartarusMasque.ToggleDecision.START,
+            TartarusMasque.toggleDecision(true, false, false)
+        )
+    }
 }

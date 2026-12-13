@@ -1,18 +1,22 @@
-## Tartarus Portal 1.0.15 🚪🔥
+## Tartarus Portal 1.0.16 🚪🔥
 
 ### تغییرات این نسخه
-- 🌍 **Masque / Aether جدید:** هسته‌ی Aether به نسخه‌ی 2.5 آپدیت شد؛ حالا خروجی خارجی واقعی می‌گیرید و می‌تونید کشور خروجی رو انتخاب کنید (هلند، انگلیس، فنلاند، آمریکا یا خودکار) با حالت‌های H3/H2.
-- 🦊 **تب Foxy:** اتصال از طریق Firefox VPN با اکانت خودتون؛ وارد اکانت فایرفاکس‌تون بشید و از سهمیه‌ی ماهانه‌ی خودتون استفاده کنید.
-- ⚡ **تست Real Delay:** دکمه‌ی Test سرورها حالا تأخیر واقعی رو اندازه می‌گیره، نه فقط TCP Ping.
-- 🔄 **رفرش پایدارتر:** لیست سرورها و تعداد کاربران آنلاین پایدارتر شدن و قطعی رفرش برطرف شد.
-- 🛠 بهبودهای دیباگ و لاگ تشخیصی برای رفع سریع‌تر مشکل‌ها.
+- 🦊 **ورود Foxy درست شد:** حالا کپچا داخل خود برنامه نمایش داده می‌شه و می‌تونید از صفحه‌ی ورود مرورگر موزیلا هم وارد اکانت فایرفاکس‌تون بشید.
+- 🌍 **انتخاب لوکیشن Foxy:** لیست کشورها با جست‌وجو و اسکرول، انتخاب کشور دلخواه و نمایش حجم مصرفی و باقی‌مونده با نوار پیشرفت.
+- 🎨 **دیزاین تمیزتر Foxy و Aether:** قاب مرتب برای لوکیشن‌ها و دکمه‌ی اتصال مشخص‌تر.
+- 🇬🇧 **رفع باگ کشور Aether:** انتخاب انگلیس (GB) از دکمه‌ی اتصال حالا واقعاً خروجی انگلیس می‌ده.
+- 🌙 **حالت تاریک کامل شد:** فعال‌کردن Dark Mode حالا کل برنامه رو تاریک می‌کنه.
+- 📝 **متن فارسی درست شد:** ترتیب کلمات متن‌های فارسی داخل برنامه اصلاح شد.
+- ⚡ **FreeGate جمع‌وجورتر:** لیست سرورهای رایگان کوچک‌تر و خواناتر شد.
 
 ### What's new
-- 🌍 **New Masque / Aether core (v2.5):** real foreign exit with selectable exit country (NL / GB / FI / US / Auto), H3/H2 transports.
-- 🦊 **Foxy tab:** connect through Firefox VPN with your own Firefox account and monthly quota.
-- ⚡ **Real Delay test:** server Test now measures real delay, not just TCP ping.
-- 🔄 **More reliable refresh:** server list and online-user count are stable again.
-- 🛠 Better diagnostics logging.
+- 🦊 **Foxy sign-in fixed:** the CAPTCHA now appears inside the app, and you can also sign in through Mozilla's browser sign-in page.
+- 🌍 **Foxy location picker:** searchable, scrollable country list, plus quota usage and remaining data with a progress bar.
+- 🎨 **Cleaner Foxy & Aether design:** tidy framed location cards and a clearer connect button.
+- 🇬🇧 **Aether country fix:** choosing GB from the connect button now really exits in the UK.
+- 🌙 **Dark Mode completed:** enabling Dark Mode now darkens the whole app.
+- 📝 **Persian text fixed:** word order in Persian announcements inside the app is correct now.
+- ⚡ **Compact FreeGate:** the free server list is smaller and easier to read.
 
 ### Credits
 Based On PattNG By Patterniha • Aether by CluvexStudio • Foxy core by Arman (arman-vpn-client) • FreeGate / SoftEther
