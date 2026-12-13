@@ -887,6 +887,7 @@
     <string name="tartarus_foxy_email">Firefox account email</string>
     <string name="tartarus_foxy_password">Password</string>
     <string name="tartarus_foxy_sign_in">Sign in</string>
+    <string name="tartarus_foxy_sign_in_browser">Sign in with browser (Mozilla page)</string>
     <string name="tartarus_foxy_signing_in">Signing in…</string>
     <string name="tartarus_foxy_code">Verification code</string>
     <string name="tartarus_foxy_captcha">Characters in the CAPTCHA image</string>

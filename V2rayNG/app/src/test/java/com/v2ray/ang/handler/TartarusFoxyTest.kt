@@ -127,4 +127,74 @@ class TartarusFoxyTest {
         assertEquals("", network.getString("upstream_proxy"))
         assertEquals("", network.getString("upstream_proxy_password"))
     }
+
+    @Test
+    fun parseHttpBody_chunkedNeedCaptchaOver2Kb() {
+        // Go core answers the need_captcha view (image data URI)
+        // chunked; the old plain-JSON read dropped the step.
+        val image = "data:image/png;base64," + "A".repeat(3000)
+        val json = "{\"id\":\"s1\",\"step\":\"need_captcha\"," +
+            "\"message\":\"type it\",\"captcha\":\"$image\"}"
+        val bytes = json.toByteArray()
+        val chunked = buildString {
+            append("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n")
+            append("Transfer-Encoding: chunked\r\n\r\n")
+            var pos = 0
+            while (pos < bytes.size) {
+                val n = minOf(1024, bytes.size - pos)
+                append(n.toString(16)).append("\r\n")
+                append(bytes.copyOfRange(pos, pos + n).decodeToString())
+                append("\r\n")
+                pos += n
+            }
+            append("0\r\n\r\n")
+        }
+        val body = TartarusFoxy.parseHttpBody(chunked.toByteArray())
+        val parsed = TartarusFoxy.parseSignIn(JSONObject(body!!))
+        assertEquals("need_captcha", parsed?.get(1))
+        assertEquals(image, parsed?.get(4))
+    }
+
+    @Test
+    fun parseHttpBody_contentLengthAndPlain() {
+        val json = "{\"ok\":true}"
+        val raw = "HTTP/1.1 200 OK\r\nContent-Length: ${json.length}\r\n\r\n$json"
+        assertEquals(json, TartarusFoxy.parseHttpBody(raw.toByteArray()))
+        assertNull(TartarusFoxy.parseHttpBody("garbage".toByteArray()))
+    }
+
+    @Test
+    fun webChannelAction_statusCanLinkLogin() {
+        fun msg(command: String, data: String = "{}") =
+            "{\"kind\":\"webchannel\",\"detail\":{\"id\":\"accounts\"," +
+                "\"message\":{\"messageId\":\"m1\",\"command\":\"$command\"," +
+                "\"data\":$data}}}"
+        val status = TartarusFoxy.webChannelAction(msg("fxaccounts:fxa_status"))
+        assertTrue(status is TartarusFoxy.WebChannelAction.Reply)
+        assertTrue(
+            (status as TartarusFoxy.WebChannelAction.Reply).js
+                .contains("signedInUser")
+        )
+        val canLink = TartarusFoxy.webChannelAction(msg("fxaccounts:can_link_account"))
+        assertTrue(canLink is TartarusFoxy.WebChannelAction.Reply)
+
+        val token = "a".repeat(64)
+        val login = TartarusFoxy.webChannelAction(
+            msg(
+                "fxaccounts:login",
+                "{\"email\":\"u@example.com\",\"sessionToken\":\"$token\"}"
+            )
+        )
+        assertEquals(
+            TartarusFoxy.WebChannelAction.Login("u@example.com", token), login
+        )
+        // Short/garbage tokens and unknown commands are ignored.
+        assertNull(
+            TartarusFoxy.webChannelAction(
+                msg("fxaccounts:login", "{\"sessionToken\":\"short\"}")
+            )
+        )
+        assertNull(TartarusFoxy.webChannelAction(msg("fxaccounts:logout")))
+        assertNull(TartarusFoxy.webChannelAction("not json"))
+    }
 }

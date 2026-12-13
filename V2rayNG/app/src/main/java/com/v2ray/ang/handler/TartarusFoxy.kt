@@ -253,6 +253,60 @@ object TartarusFoxy {
         }
     }
 
+    /**
+     * Browser sign-in (Arman v1.0.24 pattern): the WebView took the
+     * person through accounts.firefox.com and captured the session
+     * token from its WebChannel fxaccounts:login message. The token
+     * goes only to the local core; never logged or stored here. The
+     * core waits until Mozilla confirms the session, so the page
+     * stays open for any code meanwhile; poll like a normal sign-in.
+     */
+    fun browserSignIn(email: String, sessionToken: String, upstream: String? = null) {
+        scope.launch {
+            _state.value = FoxyState.SigningIn("working", "Starting")
+            if (!applyUpstream(upstream) && upstream != null) {
+                _state.value = FoxyState.Failed(
+                    "upstream proxy was not applied by the core; sign-in not started",
+                    diagnostics()
+                )
+                return@launch
+            }
+            val body = JSONObject()
+                .put("email", email.trim())
+                .put("session_token", sessionToken)
+            val resp = call("POST", "/signin/browser", body)
+            val signIn = parseSignIn(resp)
+            if (signIn == null) {
+                _state.value = FoxyState.Failed(
+                    resp?.optString("error")?.ifBlank { null }
+                        ?: "core did not answer browser sign-in",
+                    diagnostics()
+                )
+                return@launch
+            }
+            activeSignInId = signIn.first()
+            pollSignIn(signIn.first())
+        }
+    }
+
+    /**
+     * Opens the core's sign-in proxy for the browser page and returns
+     * its loopback address. Upstream (connected Servers profile) is
+     * applied first, so the page exits through it like the core's own
+     * account requests. Null when the core cannot open it; the page
+     * then connects by itself.
+     */
+    suspend fun openSignInProxy(upstream: String?): String? {
+        if (!applyUpstream(upstream) && upstream != null) return null
+        val resp = call("POST", "/signin/browser/proxy", JSONObject().put("port", 0))
+        return resp?.optString("address")?.ifBlank { null }
+    }
+
+    /** Browser page closed: the core's sign-in proxy disarms. */
+    fun closeSignInProxy() {
+        scope.launch { call("DELETE", "/signin/browser/proxy") }
+    }
+
     /** Submits a 2FA / verification code for a pending sign-in. */
     fun submitCode(signInId: String, code: String) {
         pollGeneration++
@@ -471,14 +525,159 @@ object TartarusFoxy {
                         append(payload)
                     }
                     socket.getOutputStream().write(request.toByteArray())
-                    val response = socket.getInputStream().readBytes().decodeToString()
-                    val json = response.substringAfter("\r\n\r\n", "")
-                    if (json.isBlank()) null else JSONObject(json)
+                    val raw = socket.getInputStream().readBytes()
+                    val json = parseHttpBody(raw)
+                    if (json.isNullOrBlank()) {
+                        // Step-only diagnostics: status + size, never
+                        // the body (it can carry account data).
+                        LogUtil.w(
+                            AppConfig.TAG,
+                            "TartarusFoxy: core reply unparsable " +
+                                "status=${httpStatus(raw)} bytes=${raw.size} path=$path"
+                        )
+                        null
+                    } else {
+                        JSONObject(json)
+                    }
                 }
             }.getOrNull()
         }
 
     // ---- pure parsers (unit-tested) ----
+
+    internal fun httpStatus(raw: ByteArray): Int =
+        raw.decodeToString().lineSequence().firstOrNull()
+            ?.split(" ")?.getOrNull(1)?.toIntOrNull() ?: -1
+
+    /**
+     * Body of a loopback HTTP/1.1 reply. The Go core answers large
+     * bodies (need_captcha with its image) chunked; reading them as
+     * plain JSON failed and the captcha step was silently dropped.
+     * Handles Transfer-Encoding: chunked and Content-Length.
+     */
+    internal fun parseHttpBody(raw: ByteArray): String? {
+        val sep = "\r\n\r\n".toByteArray()
+        var headEnd = -1
+        for (i in 0..raw.size - sep.size) {
+            if (sep.indices.all { raw[i + it] == sep[it] }) { headEnd = i; break }
+        }
+        if (headEnd < 0) return null
+        val headers = raw.copyOfRange(0, headEnd).decodeToString()
+            .lineSequence().drop(1)
+            .mapNotNull {
+                val k = it.substringBefore(":", "").trim().lowercase()
+                val v = it.substringAfter(":", "").trim()
+                if (k.isEmpty()) null else k to v
+            }.toMap()
+        var body = raw.copyOfRange(headEnd + sep.size, raw.size)
+        if (headers["transfer-encoding"]?.contains("chunked", true) == true) {
+            val out = java.io.ByteArrayOutputStream()
+            var pos = 0
+            while (pos < body.size) {
+                var lineEnd = -1
+                for (i in pos until body.size - 1) {
+                    if (body[i] == '\r'.code.toByte() && body[i + 1] == '\n'.code.toByte()) {
+                        lineEnd = i; break
+                    }
+                }
+                if (lineEnd < 0) return null
+                val size = body.copyOfRange(pos, lineEnd).decodeToString()
+                    .substringBefore(";").trim().toIntOrNull(16) ?: return null
+                pos = lineEnd + 2
+                if (size == 0) break
+                if (pos + size > body.size) return null
+                out.write(body, pos, size)
+                pos += size + 2 // chunk + trailing CRLF
+            }
+            body = out.toByteArray()
+        } else {
+            headers["content-length"]?.toIntOrNull()?.let { len ->
+                if (len in 0 until body.size) body = body.copyOfRange(0, len)
+            }
+        }
+        return body.decodeToString()
+    }
+
+    /** One WebChannel message from accounts.firefox.com, classified. */
+    sealed interface WebChannelAction {
+        /** JavaScript to run in the page (status answers). */
+        data class Reply(val js: String) : WebChannelAction
+        /** fxaccounts:login: hand email+token to the core at once. */
+        data class Login(val email: String, val sessionToken: String) : WebChannelAction
+    }
+
+    private val sessionTokenPattern = Regex("^[0-9a-f]{64}$")
+
+    /**
+     * Classifies a WebChannel message forwarded by the injected hook
+     * (Arman v1.0.24 FxaWebChannel). Pure; the token is returned to
+     * the caller for the core only and must never be logged.
+     */
+    internal fun webChannelAction(raw: String): WebChannelAction? {
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        if (root.optString("kind") != "webchannel") return null
+        val detail = root.optJSONObject("detail") ?: return null
+        val id = detail.optString("id")
+        val message = detail.optJSONObject("message") ?: return null
+        val command = message.optString("command")
+        val messageId = message.opt("messageId")
+        fun reply(data: JSONObject): WebChannelAction.Reply {
+            val mid = when (messageId) {
+                is String -> JSONObject.quote(messageId)
+                is Number, is Boolean -> messageId.toString()
+                else -> "null"
+            }
+            val js = "window.__tartarusReply(" +
+                "${JSONObject.quote(id)}, $mid, " +
+                "${JSONObject.quote(command)}, $data)"
+            return WebChannelAction.Reply(js)
+        }
+        return when (command) {
+            "fxaccounts:fxa_status" -> reply(
+                JSONObject()
+                    .put("capabilities", JSONObject())
+                    .put("signedInUser", JSONObject.NULL)
+            )
+            "fxaccounts:can_link_account" -> reply(JSONObject().put("ok", true))
+            "fxaccounts:login", "fxaccounts:oauth_login" -> {
+                val data = message.optJSONObject("data") ?: return null
+                val token = data.optString("sessionToken")
+                    .ifBlank { data.optString("token") }
+                if (!sessionTokenPattern.matches(token)) return null
+                WebChannelAction.Login(data.optString("email"), token)
+            }
+            else -> null
+        }
+    }
+
+    /** JS injected into the sign-in page: forwards WebChannel
+     * messages to the TartarusFxa bridge, defines the reply hook. */
+    internal const val WEB_CHANNEL_HOOK_JS = """
+        (function () {
+          if (window.__tartarusHooked) return;
+          window.__tartarusHooked = true;
+          var send = function (o) {
+            try { TartarusFxa.postMessage(JSON.stringify(o)); } catch (e) {}
+          };
+          var onChannel = function (e) {
+            var d = e.detail;
+            if (typeof d === 'string') {
+              try { d = JSON.parse(d); } catch (err) { return; }
+            }
+            if (d && d.message) send({ kind: 'webchannel', detail: d });
+          };
+          window.addEventListener('WebChannelMessageToChrome', onChannel);
+          document.addEventListener('WebChannelMessageToChrome', onChannel);
+          window.__tartarusReply = function (id, messageId, command, data) {
+            var detail = { id: id, message: {
+              messageId: messageId, command: command, data: data } };
+            window.dispatchEvent(
+              new CustomEvent('WebChannelMessageToContent', { detail: detail }));
+            document.dispatchEvent(
+              new CustomEvent('WebChannelMessageToContent', { detail: detail }));
+          };
+        })();
+    """
 
     internal fun parseAccounts(resp: JSONObject): List<FoxyAccount> {
         val arr = resp.optJSONArray("accounts") ?: return emptyList()

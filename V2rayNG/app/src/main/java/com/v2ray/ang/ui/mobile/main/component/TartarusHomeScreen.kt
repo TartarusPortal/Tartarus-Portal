@@ -5,6 +5,10 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import android.net.Uri
 import android.widget.Toast
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +51,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,6 +78,11 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.BuildConfig
@@ -857,6 +867,7 @@ private fun TartarusLicenseCard(
     onRemoveLicense: () -> Unit
 ) {
     var code by rememberSaveable { mutableStateOf("") }
+    var showBrowserSignIn by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1659,6 +1670,23 @@ private fun TartarusFoxyTab(
                 textAlign = TextAlign.Center
             )
         }
+        if (foxyState !is TartarusFoxy.FoxyState.Ready &&
+            foxyState !is TartarusFoxy.FoxyState.NeedCode
+        ) {
+            TextButton(onClick = { showBrowserSignIn = true }) {
+                Text(stringResource(R.string.tartarus_foxy_sign_in_browser))
+            }
+        }
+        if (showBrowserSignIn) {
+            FoxyBrowserSignInDialog(
+                email = email,
+                upstream = TartarusFoxy.upstreamAddress(
+                    xrayRunning, selectedGuid, SettingsManager.getSocksPort()
+                ),
+                foxyState = foxyState,
+                onClose = { showBrowserSignIn = false }
+            )
+        }
         when (val state = foxyState) {
             is TartarusFoxy.FoxyState.Ready -> {
                 Text(
@@ -1792,6 +1820,185 @@ private fun TartarusFoxyTab(
             textAlign = TextAlign.Center
         )
     }
+}
+
+/**
+ * Browser sign-in (Arman v1.0.24 pattern): Mozilla's own page in a
+ * WebView; its WebChannel fxaccounts:login message carries the
+ * session token to the core. The page stays open while the core
+ * waits for Mozilla to confirm (codes are entered in the page).
+ * Traffic exits through the core's sign-in proxy, which follows the
+ * applied upstream (connected Servers profile). The session token
+ * is never logged or stored by the app.
+ */
+@Composable
+private fun FoxyBrowserSignInDialog(
+    email: String,
+    upstream: String?,
+    foxyState: TartarusFoxy.FoxyState,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var proxySet by remember { mutableStateOf(false) }
+    var lastToken by remember { mutableStateOf("") }
+
+    fun clearProxy() {
+        if (proxySet && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            ProxyController.getInstance().clearProxyOverride(
+                { it.run() }, { }
+            )
+        }
+        proxySet = false
+        TartarusFoxy.closeSignInProxy()
+    }
+
+    // Core finished (account ready or failed): close the page.
+    LaunchedEffect(foxyState) {
+        if (lastToken.isNotEmpty() &&
+            (foxyState is TartarusFoxy.FoxyState.Ready ||
+                foxyState is TartarusFoxy.FoxyState.Failed)
+        ) {
+            onClose()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.destroy()
+            clearProxy()
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.White)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.tartarus_foxy_sign_in_browser),
+                    color = TartarusNavy,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onClose) {
+                    Text(stringResource(R.string.tartarus_foxy_cancel))
+                }
+            }
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        webView = this
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        // accounts.firefox.com only speaks WebChannel
+                        // to what looks like Firefox.
+                        settings.userAgentString =
+                            "Mozilla/5.0 (Android 14; Mobile; rv:145.0) " +
+                                "Gecko/145.0 Firefox/145.0"
+                        addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun postMessage(raw: String) {
+                                    // Strict origin: only Mozilla's
+                                    // account page may hand us a session.
+                                    val host = runCatching {
+                                        Uri.parse(url).host
+                                    }.getOrNull()
+                                    if (host != "accounts.firefox.com") return
+                                    when (val action =
+                                        TartarusFoxy.webChannelAction(raw)) {
+                                        is TartarusFoxy.WebChannelAction.Reply ->
+                                            post { evaluateJavascript(action.js, null) }
+                                        is TartarusFoxy.WebChannelAction.Login -> {
+                                            if (action.sessionToken == lastToken) return
+                                            lastToken = action.sessionToken
+                                            TartarusFoxy.browserSignIn(
+                                                action.email.ifBlank { email },
+                                                action.sessionToken,
+                                                upstream
+                                            )
+                                        }
+                                        null -> Unit
+                                    }
+                                }
+                            },
+                            "TartarusFxa"
+                        )
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean {
+                                val host = request?.url?.host ?: return true
+                                // Stay on Mozilla account pages.
+                                return !(host == "accounts.firefox.com" ||
+                                    host.endsWith(".firefox.com") ||
+                                    host.endsWith(".mozilla.org") ||
+                                    host.endsWith(".mozilla.com"))
+                            }
+
+                            override fun onPageStarted(
+                                view: WebView?, url: String?,
+                                favicon: android.graphics.Bitmap?
+                            ) {
+                                view?.evaluateJavascript(
+                                    TartarusFoxy.WEB_CHANNEL_HOOK_JS, null
+                                )
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                view?.evaluateJavascript(
+                                    TartarusFoxy.WEB_CHANNEL_HOOK_JS, null
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    // Open the core sign-in proxy and point the WebView at it BEFORE
+    // the first page load, so the page exits via upstream (Sweden).
+    LaunchedEffect(webView) {
+        val view = webView ?: return@LaunchedEffect
+        val address = TartarusFoxy.openSignInProxy(upstream)
+        if (address != null &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
+        ) {
+            ProxyController.getInstance().setProxyOverride(
+                ProxyConfig.Builder().addProxyRule(address).build(),
+                { it.run() },
+                {
+                    proxySet = true
+                    view.loadUrl(foxyBrowserSignInUrl(email))
+                }
+            )
+        } else {
+            view.loadUrl(foxyBrowserSignInUrl(email))
+        }
+    }
+}
+
+private fun foxyBrowserSignInUrl(email: String): String {
+    val builder = Uri.parse("https://accounts.firefox.com/").buildUpon()
+        .appendQueryParameter("context", "fx_desktop_v3")
+        .appendQueryParameter("service", "sync")
+        .appendQueryParameter("action", "email")
+    if (email.isNotBlank()) builder.appendQueryParameter("email", email.trim())
+    return builder.build().toString()
 }
 
 @Composable

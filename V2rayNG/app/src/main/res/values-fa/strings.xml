@@ -887,6 +887,7 @@
     <string name="tartarus_foxy_email">ایمیل اکانت فایرفاکس</string>
     <string name="tartarus_foxy_password">رمز عبور</string>
     <string name="tartarus_foxy_sign_in">ورود</string>
+    <string name="tartarus_foxy_sign_in_browser">ورود با مرورگر (صفحه‌ی رسمی موزیلا)</string>
     <string name="tartarus_foxy_signing_in">در حال ورود…</string>
     <string name="tartarus_foxy_code">کد تأیید</string>
     <string name="tartarus_foxy_captcha">حروف تصویر CAPTCHA</string>

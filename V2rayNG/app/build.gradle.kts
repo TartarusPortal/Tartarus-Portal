@@ -213,6 +213,7 @@ dependencies {
     // AndroidX Core Libraries
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.webkit) // Foxy browser sign-in proxy override
 
     // Compose Libraries
     implementation(platform(libs.androidx.compose.bom))
