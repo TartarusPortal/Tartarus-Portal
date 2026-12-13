@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -1515,6 +1514,52 @@ private fun TartarusSettingsRow(
 }
 
 
+
+/** Framed card (approved 2026-12-13 design): tidy bordered box on
+ * the card background, dark-mode palette. */
+@Composable
+private fun TartarusFramedCard(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(TartarusCardBg)
+            .border(1.dp, TartarusDivider, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) { content() }
+}
+
+/** Connect/Disconnect as a prominent rounded navy button inside a
+ * small card box (approved design), replacing the plain text link. */
+@Composable
+private fun TartarusConnectBox(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(TartarusCardBg)
+            .border(1.dp, TartarusDivider, RoundedCornerShape(16.dp))
+            .padding(10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(TartarusNavy)
+                .clickable { onClick() }
+                .padding(vertical = 12.dp)
+        )
+    }
+}
+
 /**
  * Masque tab (TEST build, foxy-test branch): Aether gool — a WireGuard
  * WARP identity registered inside a MASQUE tunnel, exiting through a
@@ -1555,6 +1600,7 @@ private fun TartarusMasqueTab(
             fontSize = 14.sp,
             textAlign = TextAlign.Center
         )
+        TartarusFramedCard {
         Text(
             text = stringResource(R.string.tartarus_masque_country),
             color = TartarusAccent,
@@ -1621,8 +1667,9 @@ private fun TartarusMasqueTab(
                 )
             }
         }
-        TextButton(onClick = { onAction(MainAction.ToggleMasque(country, transport)) }) {
-            Text(stringResource(R.string.tartarus_masque_connect))
+        }
+        TartarusConnectBox(stringResource(R.string.tartarus_masque_connect)) {
+            onAction(MainAction.ToggleMasque(country, transport))
         }
         TextButton(onClick = { showDiagnostics = true }) {
             Text(stringResource(R.string.tartarus_masque_diagnostics))
@@ -1721,12 +1768,10 @@ private fun TartarusFoxyTab(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
-                if (state.quotaText.isNotBlank()) {
-                    Text(text = state.quotaText, color = TartarusMuted, fontSize = 14.sp)
-                }
+                FoxyQuotaCard(state)
                 FoxyLocationPicker()
-                TextButton(onClick = { onAction(MainAction.ToggleFoxy) }) {
-                    Text(stringResource(R.string.tartarus_foxy_connect))
+                TartarusConnectBox(stringResource(R.string.tartarus_foxy_connect)) {
+                    onAction(MainAction.ToggleFoxy)
                 }
                 TextButton(onClick = { TartarusFoxy.signOut() }) {
                     Text(stringResource(R.string.tartarus_foxy_sign_out))
@@ -1851,52 +1896,195 @@ private fun TartarusFoxyTab(
 
 
 /**
- * Foxy location picker (Arman servers page pattern): Recommended
- * (proxy.country=""), Fastest, then every Mozilla location from
- * GET /api/locations as flag+name chips. A tap persists the choice
- * and POSTs it to the core, which restarts its engine when changed.
+ * Foxy quota card: used / limit with a progress bar and remaining,
+ * from the core account usage (remaining_bytes / limit_bytes).
+ * Hidden when the core reports no limit.
+ */
+@Composable
+private fun FoxyQuotaCard(state: TartarusFoxy.FoxyState.Ready) {
+    if (state.limitBytes <= 0) return
+    val usedBytes = (state.limitBytes - state.remainingBytes).coerceAtLeast(0)
+    val fraction = (usedBytes.toFloat() / state.limitBytes.toFloat())
+        .coerceIn(0f, 1f)
+    fun gb(bytes: Long) = "%.1f".format(bytes / 1_000_000_000.0)
+    TartarusFramedCard {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.tartarus_foxy_quota),
+                color = TartarusAccent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = stringResource(
+                    R.string.tartarus_foxy_quota_used,
+                    gb(usedBytes), gb(state.limitBytes)
+                ),
+                color = TartarusMuted,
+                fontSize = 13.sp
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(TartarusSectionBg)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        if (fraction >= 0.9f) TartarusAlert else TartarusAccent
+                    )
+            )
+        }
+        Text(
+            text = stringResource(
+                R.string.tartarus_foxy_quota_remaining, gb(state.remainingBytes)
+            ) + if (state.resetDate.isNotBlank()) " · ${state.resetDate}" else "",
+            color = TartarusMuted,
+            fontSize = 13.sp
+        )
+    }
+}
+
+/**
+ * Foxy location picker (approved 2026-12-13 design): framed card,
+ * search field, Recommended/Fastest pinned chips, then a scrollable
+ * compact country list (flag + name + ping, selected navy + check).
+ * A tap persists the choice and POSTs it to the core, which
+ * restarts its engine when changed.
  */
 @Composable
 private fun FoxyLocationPicker() {
     val locations by TartarusFoxy.locations.collectAsStateWithLifecycle()
     val selected by TartarusFoxy.location.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(locations, query) {
+        TartarusFoxy.filterLocations(locations.filter { !it.recommended }, query)
+    }
 
     LaunchedEffect(Unit) { TartarusFoxy.loadLocations() }
 
-    Text(
-        text = stringResource(R.string.tartarus_foxy_location),
-        color = TartarusAccent,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Bold
-    )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        FoxyLocationChip(
-            label = stringResource(R.string.tartarus_foxy_location_recommended),
-            selected = selected.isEmpty()
-        ) { TartarusFoxy.setLocation("") }
-        FoxyLocationChip(
-            label = stringResource(R.string.tartarus_foxy_location_fastest),
-            selected = selected == "fastest"
-        ) { TartarusFoxy.setLocation("fastest") }
-        locations.filter { !it.recommended }.forEach { loc ->
-            val ping = if (loc.pingMs > 0) " · ${loc.pingMs} ms" else ""
-            FoxyLocationChip(
-                label = TartarusFreeGate.countryFlagEmoji(loc.code) +
-                    " " + loc.name + ping,
-                selected = selected.equals(loc.code, true)
-            ) { TartarusFoxy.setLocation(loc.code) }
-        }
-    }
-    if (locations.isEmpty()) {
+    TartarusFramedCard {
         Text(
-            text = stringResource(R.string.tartarus_foxy_locations_loading),
-            color = TartarusMuted,
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center
+            text = stringResource(R.string.tartarus_foxy_location),
+            color = TartarusAccent,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth()
         )
+        TextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.tartarus_foxy_location_search),
+                    fontSize = 14.sp
+                )
+            },
+            textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
+            leadingIcon = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_search_24dp),
+                    contentDescription = null,
+                    tint = TartarusMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+            },
+            singleLine = true,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = TartarusSearchBg,
+                unfocusedContainerColor = TartarusSearchBg,
+                disabledContainerColor = TartarusSearchBg,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                cursorColor = TartarusAccent
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FoxyLocationChip(
+                label = stringResource(R.string.tartarus_foxy_location_recommended),
+                selected = selected.isEmpty()
+            ) { TartarusFoxy.setLocation("") }
+            FoxyLocationChip(
+                label = stringResource(R.string.tartarus_foxy_location_fastest),
+                selected = selected == "fastest"
+            ) { TartarusFoxy.setLocation("fastest") }
+        }
+        if (locations.isEmpty()) {
+            Text(
+                text = stringResource(R.string.tartarus_foxy_locations_loading),
+                color = TartarusMuted,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+            ) {
+                items(filtered, key = { it.code }) { loc ->
+                    val isSelected = selected.equals(loc.code, true)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isSelected) TartarusNavy else Color.Transparent
+                            )
+                            .clickable { TartarusFoxy.setLocation(loc.code) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = TartarusFreeGate.countryFlagEmoji(loc.code),
+                            fontSize = 16.sp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = loc.name,
+                            color = if (isSelected) Color.White else TartarusInk,
+                            fontSize = 14.sp,
+                            fontWeight = if (isSelected) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Normal
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (loc.pingMs > 0) {
+                            Text(
+                                text = "${loc.pingMs} ms",
+                                color = if (isSelected) Color.White else TartarusMuted,
+                                fontSize = 12.sp
+                            )
+                        }
+                        if (isSelected) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "✓",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -898,6 +898,10 @@
     <string name="tartarus_foxy_location_recommended">پیشنهادی</string>
     <string name="tartarus_foxy_location_fastest">سریع‌ترین</string>
     <string name="tartarus_foxy_locations_loading">در حال گرفتن لوکیشن‌ها…</string>
+    <string name="tartarus_foxy_location_search">جستجوی لوکیشن</string>
+    <string name="tartarus_foxy_quota">مصرف</string>
+    <string name="tartarus_foxy_quota_used">%1$s از %2$s گیگ مصرف شده</string>
+    <string name="tartarus_foxy_quota_remaining">%1$s گیگ باقی مانده</string>
     <string name="tartarus_foxy_failed">Foxy ناموفق بود</string>
     <string name="tartarus_foxy_not_installed">هسته‌ی Foxy در این نسخه نیست</string>
     <string name="tartarus_foxy_credit">هسته‌ی Foxy: arman-vpn-client ساخته‌ی armanlife (GPL-3.0). کلاینت غیررسمی؛ ساخته یا تأییدشده‌ی موزیلا نیست.</string>

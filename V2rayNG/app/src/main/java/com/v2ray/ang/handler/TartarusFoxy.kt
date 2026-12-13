@@ -124,7 +124,13 @@ object TartarusFoxy {
         data class NeedsSignIn(val accountEmail: String = "") : FoxyState
         data class SigningIn(val step: String, val message: String = "") : FoxyState
         data class NeedCode(val signInId: String, val step: String, val message: String = "", val captchaImage: String = "") : FoxyState
-        data class Ready(val email: String, val quotaText: String) : FoxyState
+        data class Ready(
+            val email: String,
+            val quotaText: String,
+            val remainingBytes: Long = 0,
+            val limitBytes: Long = 0,
+            val resetDate: String = ""
+        ) : FoxyState
         data class Failed(val detail: String, val diagnostics: String = "") : FoxyState
     }
 
@@ -167,6 +173,19 @@ object TartarusFoxy {
             c.equals("recommended", true) || c.equals("REC", true) -> ""
             c.length == 2 && c.all { it.isLetter() } -> c.uppercase()
             else -> "fastest"
+        }
+    }
+
+    /** Search filter for the location list: matches name, city or
+     * country code, case-insensitive. Blank query keeps all. */
+    internal fun filterLocations(
+        locations: List<FoxyLocation>, query: String
+    ): List<FoxyLocation> {
+        val q = query.trim()
+        if (q.isEmpty()) return locations
+        return locations.filter {
+            it.name.contains(q, true) || it.city.contains(q, true) ||
+                it.code.contains(q, true)
         }
     }
 
@@ -563,7 +582,10 @@ object TartarusFoxy {
             FoxyState.NeedsSignIn(account?.email.orEmpty())
         } else {
             loadLocations()
-            FoxyState.Ready(account.email, quotaText(account))
+            FoxyState.Ready(
+                account.email, quotaText(account),
+                account.remainingBytes, account.limitBytes, account.resetDate
+            )
         }
     }
 

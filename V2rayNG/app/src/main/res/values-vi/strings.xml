@@ -896,6 +896,10 @@
     <string name="tartarus_foxy_location_recommended">Recommended</string>
     <string name="tartarus_foxy_location_fastest">Fastest</string>
     <string name="tartarus_foxy_locations_loading">Loading locations…</string>
+    <string name="tartarus_foxy_location_search">Search location</string>
+    <string name="tartarus_foxy_quota">Usage</string>
+    <string name="tartarus_foxy_quota_used">%1$s / %2$s GB used</string>
+    <string name="tartarus_foxy_quota_remaining">%1$s GB remaining</string>
     <string name="tartarus_foxy_failed">Foxy failed</string>
     <string name="tartarus_foxy_not_installed">Foxy core is not in this build</string>
     <string name="tartarus_foxy_credit">Foxy core: arman-vpn-client by armanlife (GPL-3.0). Unofficial client; not made or endorsed by Mozilla.</string>

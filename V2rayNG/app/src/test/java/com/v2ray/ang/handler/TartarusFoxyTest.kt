@@ -227,4 +227,27 @@ class TartarusFoxyTest {
         assertEquals("fastest", TartarusFoxy.normalizeLocation("garbage!"))
         assertEquals("fastest", TartarusFoxy.normalizeLocation(null))
     }
+
+    @Test
+    fun filterLocations_searchesNameCityCode() {
+        val locations = listOf(
+            TartarusFoxy.FoxyLocation("DE", "Germany", "Frankfurt", false, 42),
+            TartarusFoxy.FoxyLocation("US", "United States", "", false, 0),
+            TartarusFoxy.FoxyLocation("JP", "Japan", "Tokyo", false, 90)
+        )
+        assertEquals(3, TartarusFoxy.filterLocations(locations, "").size)
+        assertEquals(
+            listOf("DE"),
+            TartarusFoxy.filterLocations(locations, "germ").map { it.code }
+        )
+        assertEquals(
+            listOf("JP"),
+            TartarusFoxy.filterLocations(locations, "tokyo").map { it.code }
+        )
+        assertEquals(
+            listOf("US"),
+            TartarusFoxy.filterLocations(locations, "us").map { it.code }
+        )
+        assertTrue(TartarusFoxy.filterLocations(locations, "zzz").isEmpty())
+    }
 }
