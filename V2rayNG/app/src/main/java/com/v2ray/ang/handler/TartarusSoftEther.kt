@@ -171,6 +171,13 @@ object TartarusSoftEther {
         // bypass it (no routing loop). Defaults = direct, unchanged.
         port: Int = SOFTETHER_TCP_PORT,
         excludedApps: List<String> = emptyList(),
+        // CHAIN: TLS SNI / reported server identity = the real FreeGate
+        // host, while [host] dials the 127.0.0.1 forwarder. Without it
+        // the ClientHello SNI is "127.0.0.1" and the VPN Gate server
+        // never answers (2026-12-13: 214 B up, 0 B down, EOF ~1 s).
+        // Null = direct, SNI is [host] as before. The field itself is
+        // added to the module by gradle/patch-softether-tls-sni.py in CI.
+        tlsServerName: String? = null,
     ): ConnectionConfig {
         return ConnectionConfig(
             serverHost = host,
@@ -245,6 +252,8 @@ object TartarusSoftEther {
             clientProductName = "Tartarus Portal",
             clientVersion = BuildConfig.VERSION_NAME,
             clientBuild = BuildConfig.VERSION_CODE,
+            tlsServerName = tlsServerName,
+            tlsServerPort = if (tlsServerName != null) SOFTETHER_TCP_PORT else null,
         )
     }
 
@@ -351,6 +360,7 @@ object TartarusSoftEther {
                     server, "127.0.0.1",
                     port = chainPort,
                     excludedApps = listOf(context.packageName),
+                    tlsServerName = host,
                 )
             } else {
                 buildConnectionConfig(server, host)
