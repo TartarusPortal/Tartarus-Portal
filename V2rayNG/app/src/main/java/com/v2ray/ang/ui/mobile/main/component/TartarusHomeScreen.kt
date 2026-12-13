@@ -867,7 +867,6 @@ private fun TartarusLicenseCard(
     onRemoveLicense: () -> Unit
 ) {
     var code by rememberSaveable { mutableStateOf("") }
-    var showBrowserSignIn by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1638,6 +1637,7 @@ private fun TartarusFoxyTab(
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
+    var showBrowserSignIn by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { TartarusFoxy.ensureCore(context) }
 
