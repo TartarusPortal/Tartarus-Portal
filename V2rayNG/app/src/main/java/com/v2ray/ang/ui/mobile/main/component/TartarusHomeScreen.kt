@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,12 +60,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -448,6 +452,71 @@ private fun TartarusNavyHeader(
 }
 
 /**
+ * True when [text] reads right-to-left: Arabic-script letters (Persian,
+ * Arabic, Hebrew) at least match Latin letters. Panel text mixes scripts
+ * freely — a Persian announcement carrying "Aether", "1.0.15", an emoji
+ * and "@handle" — and under the app's LTR layout direction the bidi
+ * algorithm orders those runs jumbled against how Matin wrote them in
+ * the panel. A mostly-Latin name with one Persian word ("Muse Ai -
+ * موقت") stays LTR, as written.
+ */
+internal fun tartarusTextIsRtl(text: String): Boolean {
+    var rtl = 0
+    var ltr = 0
+    for (ch in text) {
+        when {
+            ch in '\u0590'..'\u08FF' || ch in '\uFB1D'..'\uFDFF' ||
+                ch in '\uFE70'..'\uFEFF' -> rtl++
+            ch.isLetter() -> ltr++
+        }
+    }
+    return rtl > 0 && rtl >= ltr
+}
+
+/**
+ * Text whose layout direction follows its own script (see
+ * [tartarusTextIsRtl]): RTL text renders right-aligned from the start
+ * edge with its embedded Latin/number/@handle runs in written order;
+ * LTR text is the plain [Text] it always was. Line breaks in the text
+ * are preserved either way.
+ */
+@Composable
+private fun TartarusBidiText(
+    text: String,
+    color: Color,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip
+) {
+    if (tartarusTextIsRtl(text)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Text(
+                text = text,
+                color = color,
+                fontSize = fontSize,
+                fontWeight = fontWeight,
+                maxLines = maxLines,
+                overflow = overflow,
+                textAlign = TextAlign.Start,
+                modifier = modifier
+            )
+        }
+    } else {
+        Text(
+            text = text,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = maxLines,
+            overflow = overflow,
+            modifier = modifier
+        )
+    }
+}
+
+/**
  * Panel banners under the header: the announcement Matin set in the
  * panel (plain text), and an update prompt when the panel's
  * latest_version is newer than this build — tapping it opens the
@@ -457,7 +526,7 @@ private fun TartarusNavyHeader(
 private fun TartarusPanelBanners(appConfig: TartarusPanelSync.TartarusAppConfig) {
     val context = LocalContext.current
     if (appConfig.announcement.isNotBlank()) {
-        Text(
+        TartarusBidiText(
             text = appConfig.announcement,
             color = TartarusInk,
             fontSize = 13.sp,
@@ -1849,7 +1918,7 @@ private fun TartarusServerRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                TartarusBidiText(
                     text = row.remarks,
                     color = TartarusInk,
                     fontSize = 17.sp,
@@ -1983,7 +2052,7 @@ private fun TartarusFreeServerRow(
                 modifier = Modifier.padding(end = 12.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                TartarusBidiText(
                     text = server.name,
                     color = TartarusInk,
                     fontSize = 17.sp,
