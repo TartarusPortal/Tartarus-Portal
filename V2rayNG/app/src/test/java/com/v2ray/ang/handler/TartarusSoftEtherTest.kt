@@ -108,6 +108,26 @@ class TartarusSoftEtherTest {
     }
 
     @Test
+    fun buildConnectionConfigVolunteerUsesPerServerPort() {
+        // Volunteer relay from the website table: SoftEther listens on
+        // its own TCP port, hub/auth stay the public VPN Gate defaults.
+        val server = freeServer().copy(port = 1760, ddns = "vpn111.opengw.net")
+        val config = TartarusSoftEther.buildConnectionConfig(
+            server, "203.0.113.74", port = 1760,
+        )
+        assertEquals(1760, config.serverPort)
+        assertEquals("vpngate", config.virtualHub)
+        assertTrue(config.useTcp)
+        assertTrue(config.fullDuplex)
+        // Chain keeps the real port as the TLS identity port.
+        val chained = TartarusSoftEther.buildConnectionConfig(
+            server, "127.0.0.1", port = 46067,
+            tlsServerName = "203.0.113.74", tlsPort = 1760,
+        )
+        assertEquals(1760, chained.tlsServerPort)
+    }
+
+    @Test
     fun buildConnectionConfigChainKeepsRealHostAsTlsSni() {
         // Chain dials the 127.0.0.1 forwarder, but the TLS SNI must stay
         // the real FreeGate host or the server drops the handshake.
