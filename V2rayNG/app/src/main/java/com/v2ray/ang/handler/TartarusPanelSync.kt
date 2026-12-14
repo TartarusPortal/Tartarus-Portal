@@ -267,7 +267,7 @@ object TartarusPanelSync {
                 MmkvManager.decodeServerList(PANEL_GROUP_ID).size
             }
 
-            // Per-server panel options (FinalMask / ECH) land on the
+            // Per-server panel options (FinalMask / ECH / dialMode) land on the
             // imported profiles; see applyPremiumOptions for the matching.
             applyPremiumOptions(config.premium.orEmpty())
 
@@ -358,14 +358,16 @@ object TartarusPanelSync {
     }
 
     /**
-     * One premium entry's panel options: the raw FinalMask JSON and the
-     * ECH config list Matin set in the panel. Null means "not set" —
+     * One premium entry's panel options: the raw FinalMask JSON, the
+     * ECH config list and the dialMode (e.g. Decoy222.auto.chess.com
+     * SNI-spoofing) Matin set in the panel. Null means "not set" —
      * applying clears the profile field, so removing an option in the
      * panel removes it in the app on the next refresh.
      */
     data class PremiumOptions(
         val finalMask: String? = null,
         val ech: String? = null,
+        val dialMode: String? = null,
     )
 
     /** Extracts [PremiumOptions] from a premium entry. Pure; internal
@@ -375,6 +377,7 @@ object TartarusPanelSync {
         return PremiumOptions(
             finalMask = options.getString("finalMask")?.trim()?.takeIf { it.isNotEmpty() },
             ech = options.getString("ech")?.trim()?.takeIf { it.isNotEmpty() },
+            dialMode = options.getString("dialMode")?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -401,10 +404,12 @@ object TartarusPanelSync {
             val profile = MmkvManager.decodeServerConfig(guid) ?: continue
             val options = premiumOptions(entry)
             if (profile.finalMask != options.finalMask ||
-                profile.echConfigList != options.ech
+                profile.echConfigList != options.ech ||
+                profile.dialMode != options.dialMode
             ) {
                 profile.finalMask = options.finalMask
                 profile.echConfigList = options.ech
+                profile.dialMode = options.dialMode
                 MmkvManager.encodeServerConfig(guid, profile)
             }
         }

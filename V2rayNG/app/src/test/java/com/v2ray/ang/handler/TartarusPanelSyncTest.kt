@@ -313,11 +313,13 @@ class TartarusPanelSyncTest {
             add("options", JsonObject().apply {
                 addProperty("finalMask", "{\"tcp\":[]}")
                 addProperty("ech", "ech-list")
+                addProperty("dialMode", "Decoy222.auto.chess.com")
             })
         }
         val options = TartarusPanelSync.premiumOptions(withOptions)
         assertEquals("{\"tcp\":[]}", options.finalMask)
         assertEquals("ech-list", options.ech)
+        assertEquals("Decoy222.auto.chess.com", options.dialMode)
 
         // No options block / blank strings mean "clear the fields".
         assertNull(TartarusPanelSync.premiumOptions(JsonObject()).finalMask)
@@ -325,10 +327,12 @@ class TartarusPanelSyncTest {
             add("options", JsonObject().apply {
                 addProperty("finalMask", "  ")
                 addProperty("ech", "")
+                addProperty("dialMode", "  ")
             })
         }
         assertNull(TartarusPanelSync.premiumOptions(blank).finalMask)
         assertNull(TartarusPanelSync.premiumOptions(blank).ech)
+        assertNull(TartarusPanelSync.premiumOptions(blank).dialMode)
     }
 
     @Test
