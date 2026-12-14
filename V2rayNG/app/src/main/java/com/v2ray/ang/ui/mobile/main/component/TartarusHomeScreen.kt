@@ -344,7 +344,12 @@ fun TartarusHomeScreen(
                 TAB_CUSTOM -> TartarusCustomTab(
                     rows = customState.rows,
                     selectedGuid = uiState.selectedGuid,
-                    onAction = onAction
+                    onAction = onAction,
+                    onTest = {
+                        mainViewModel.testAllRealPing(
+                            groupId = AppConfig.DEFAULT_SUBSCRIPTION_ID
+                        )
+                    }
                 )
                 TAB_SETTINGS -> TartarusSettingsTab(onNavigate = onNavigate)
                 else -> TartarusServersTab(
@@ -353,6 +358,11 @@ fun TartarusHomeScreen(
                     panelSyncState = panelSyncState,
                     licenseStatus = panelStatus.license,
                     onAction = onAction,
+                    onTest = {
+                        mainViewModel.testAllRealPing(
+                            groupId = TartarusPanelSync.PANEL_GROUP_ID
+                        )
+                    },
                     onRefresh = { mainViewModel.refreshPanelServers() },
                     onActivateLicense = { code -> mainViewModel.activateLicense(code) },
                     onRemoveLicense = { mainViewModel.removeLicense() }
@@ -788,6 +798,7 @@ private fun TartarusServersTab(
     panelSyncState: PanelSyncState,
     licenseStatus: TartarusPanelSync.LicenseStatus,
     onAction: (MainAction) -> Unit,
+    onTest: () -> Unit,
     onRefresh: () -> Unit,
     onActivateLicense: (String) -> Unit,
     onRemoveLicense: () -> Unit
@@ -812,7 +823,7 @@ private fun TartarusServersTab(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .clickable { onAction(MainAction.TestRealAllServers) }
+                    .clickable(onClick = onTest)
                     .padding(end = 16.dp)
             )
             if (panelSyncState == PanelSyncState.Refreshing) {
@@ -1359,7 +1370,8 @@ private fun TartarusCountryHeader(group: TartarusFreeGate.FreeGateCountryGroup) 
 private fun TartarusCustomTab(
     rows: List<ServerRowUiModel>,
     selectedGuid: String?,
-    onAction: (MainAction) -> Unit
+    onAction: (MainAction) -> Unit,
+    onTest: () -> Unit
 ) {
     var showImportMenu by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1382,7 +1394,7 @@ private fun TartarusCustomTab(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .clickable { onAction(MainAction.TestRealAllServers) }
+                    .clickable(onClick = onTest)
                     .padding(end = 16.dp)
             )
             Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
@@ -2359,15 +2371,19 @@ private fun TartarusServerTile(
     onSelect: (String) -> Unit
 ) {
     val (flag, name) = tartarusSplitFlagName(row.remarks)
+    // Ping line is always rendered under the name so the tile never
+    // jumps and the result is unmissable (Matin, 2026-12-15):
+    // tested = '139 ms' (green <=230, red above, '-1 ms' on
+    // failure), not tested yet = muted '— ms'.
     val pingText = if (row.testDelayMillis == 0L) {
-        ""
+        "— ms"
     } else {
         stringResource(R.string.server_test_delay_value, row.testDelayMillis)
     }
     val gold = Color(0xFFE8B33D)
     Column(
         modifier = Modifier
-            .height(64.dp)
+            .height(78.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(if (isSelected) TartarusSelectedBg else TartarusCardBg)
             .border(
@@ -2376,40 +2392,40 @@ private fun TartarusServerTile(
                 shape = RoundedCornerShape(9.dp)
             )
             .clickable { onSelect(row.guid) }
-            .padding(horizontal = 3.dp, vertical = 6.dp),
+            .padding(horizontal = 3.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = flag.ifEmpty { "🌍" },
-            fontSize = 17.sp,
+            fontSize = 18.sp,
+            lineHeight = 20.sp,
             maxLines = 1
         )
         TartarusBidiText(
             text = name,
             color = TartarusInk,
-            fontSize = 9.5.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 3.dp)
         )
-        when {
-            pingText.isNotEmpty() -> Text(
-                text = if (isSelected) "✓ $pingText" else pingText,
-                color = if (row.testDelayMillis > 230) TartarusAlert else TartarusGreen,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            isSelected -> Text(
-                text = "✓",
-                color = gold,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-        }
+        Text(
+            text = if (isSelected) "✓ $pingText" else pingText,
+            color = when {
+                row.testDelayMillis > 230 || row.testDelayMillis < 0 ->
+                    TartarusAlert
+                row.testDelayMillis > 0 -> TartarusGreen
+                isSelected -> gold
+                else -> TartarusMuted
+            },
+            fontSize = 9.5.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.padding(top = 2.dp)
+        )
     }
 }
 

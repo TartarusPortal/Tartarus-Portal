@@ -1,20 +1,18 @@
-## Tartarus Portal 1.0.15 🚪🔥
+## Tartarus Portal 1.0.17 🚪🔥
 
 ### تغییرات این نسخه
-- 🌍 **Masque / Aether جدید:** هسته‌ی Aether به نسخه‌ی 2.5 آپدیت شد؛ حالا خروجی خارجی واقعی می‌گیرید و می‌تونید کشور خروجی رو انتخاب کنید (هلند، انگلیس، فنلاند، آمریکا یا خودکار) با حالت‌های H3/H2.
-- 🦊 **تب Foxy:** اتصال از طریق Firefox VPN با اکانت خودتون؛ وارد اکانت فایرفاکس‌تون بشید و از سهمیه‌ی ماهانه‌ی خودتون استفاده کنید.
-- ⚡ **تست Real Delay:** دکمه‌ی Test سرورها حالا تأخیر واقعی رو اندازه می‌گیره، نه فقط TCP Ping.
-- 🔄 **رفرش پایدارتر:** لیست سرورها و تعداد کاربران آنلاین پایدارتر شدن و قطعی رفرش برطرف شد.
-- 🛠 بهبودهای دیباگ و لاگ تشخیصی برای رفع سریع‌تر مشکل‌ها.
+- 🕵️ **SNI-Spoofing با dialMode:** هسته به AndroidLibXrayLite v26.12.15 آپدیت شد؛ حالا می‌تونید برای هر سرور dialMode ست کنید (مثل `Decoy222.auto.chatgpt.com` و پریست‌های `oob.0` ، `oob.0,0` ، `ttl.10`) تا اتصال از فایروال‌های وایت‌لیستی رد بشه. این قابلیت کار پارسا (@parsa222) و پترنیهاست.
+- 🌐 **سرورهای FreeGate بیشتر:** لیست سرورهای رایگان حالا سرورهای داوطلبانه‌ی VPN Gate رو هم شامل می‌شه؛ کشورهای بیشتر و سرورهای متنوع‌تر با پورت مخصوص هر سرور.
+- 🔲 **طرح جدید لیست سرورها:** سرورها به‌صورت مربع‌های کوچک چهار ستونه نمایش داده می‌شن؛ پرچم، اسم و پینگ هر سرور تمیز زیر هم.
+- ⚡ **پینگ زیر اسم سرور:** نتیجه‌ی تست Real Delay حالا زیر اسم هر سرور نوشته می‌شه؛ سبز تا 230ms و قرمز بالاتر از اون.
 
 ### What's new
-- 🌍 **New Masque / Aether core (v2.5):** real foreign exit with selectable exit country (NL / GB / FI / US / Auto), H3/H2 transports.
-- 🦊 **Foxy tab:** connect through Firefox VPN with your own Firefox account and monthly quota.
-- ⚡ **Real Delay test:** server Test now measures real delay, not just TCP ping.
-- 🔄 **More reliable refresh:** server list and online-user count are stable again.
-- 🛠 Better diagnostics logging.
+- 🕵️ **SNI-Spoofing via dialMode:** core updated to AndroidLibXrayLite v26.12.15; set a per-server dialMode (e.g. `Decoy222.auto.chatgpt.com`, presets `oob.0`, `oob.0,0`, `ttl.10`) to pass whitelisted firewalls. By Parsa (@parsa222) and Patterniha.
+- 🌐 **More FreeGate servers:** the free list now includes VPN Gate volunteer servers — more countries, more variety, each with its own port.
+- 🔲 **New server list design:** servers are shown as mini square tiles in a 4-column grid — flag, name and ping, neatly stacked.
+- ⚡ **Ping under the server name:** Real Delay results now show under each server name; green up to 230 ms, red above.
 
 ### Credits
-Based On PattNG By Patterniha • Aether by CluvexStudio • Foxy core by Arman (arman-vpn-client) • FreeGate / SoftEther
+Based On PattNG By Patterniha • SNI-Spoofing / dialMode by Parsa (@parsa222) • Aether by CluvexStudio • Foxy core by Arman (arman-vpn-client) • FreeGate / SoftEther
 
 📥 APK: arm64-v8a — روی نسخه‌ی قبلی نصب می‌شه، نیازی به حذف نیست.
