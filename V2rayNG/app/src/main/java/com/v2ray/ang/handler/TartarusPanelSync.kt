@@ -93,6 +93,13 @@ object TartarusPanelSync {
         /** The server host/IP (lite entries carry it; older cached
          * entries may not — [freeServerRemote] falls back to the .ovpn). */
         val host: String? = null,
+        /** Per-server SoftEther TCP port (volunteer rows from the VPN
+         * Gate website table; academic relays are 443). Null in older
+         * cached lists = 443. */
+        val port: Int? = null,
+        /** DDNS hostname (vpnXXXX.opengw.net) for display; connect
+         * dials [host] (the IP) per VPN Gate's censorship guidance. */
+        val ddns: String? = null,
         val name: String,
         val country: String,
         val countryCode: String,
@@ -179,6 +186,9 @@ object TartarusPanelSync {
         var license: LicenseStatus? = null
         var online_users: Int = 0
         var free: List<JsonObject>? = null
+        // Merged academic + volunteer list with per-server ports;
+        // `free` stays port-443-only for older apps.
+        var vpngate_all: List<JsonObject>? = null
         var premium: List<JsonObject>? = null
         var app_config: TartarusAppConfig? = null
     }
@@ -267,13 +277,14 @@ object TartarusPanelSync {
                 MmkvManager.decodeServerList(PANEL_GROUP_ID).size
             }
 
-            // Per-server panel options (FinalMask / ECH) land on the
+            // Per-server panel options (FinalMask / ECH / dialMode) land on the
             // imported profiles; see applyPremiumOptions for the matching.
             applyPremiumOptions(config.premium.orEmpty())
 
             // Free: cache the raw list on device so the FreeGate tab works
             // offline; SoftEther connects to each entry's host.
-            val freeList = config.free.orEmpty()
+            val freeList = config.vpngate_all?.takeIf { it.isNotEmpty() }
+                ?: config.free.orEmpty()
             MmkvManager.encodeTartarusFreeServers(JsonUtil.toJson(freeList))
 
             // App remote-config: cache it so Settings can use the panel's
@@ -358,14 +369,16 @@ object TartarusPanelSync {
     }
 
     /**
-     * One premium entry's panel options: the raw FinalMask JSON and the
-     * ECH config list Matin set in the panel. Null means "not set" —
+     * One premium entry's panel options: the raw FinalMask JSON, the
+     * ECH config list and the dialMode (e.g. Decoy222.auto.chess.com
+     * SNI-spoofing) Matin set in the panel. Null means "not set" —
      * applying clears the profile field, so removing an option in the
      * panel removes it in the app on the next refresh.
      */
     data class PremiumOptions(
         val finalMask: String? = null,
         val ech: String? = null,
+        val dialMode: String? = null,
     )
 
     /** Extracts [PremiumOptions] from a premium entry. Pure; internal
@@ -375,6 +388,7 @@ object TartarusPanelSync {
         return PremiumOptions(
             finalMask = options.getString("finalMask")?.trim()?.takeIf { it.isNotEmpty() },
             ech = options.getString("ech")?.trim()?.takeIf { it.isNotEmpty() },
+            dialMode = options.getString("dialMode")?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -401,10 +415,12 @@ object TartarusPanelSync {
             val profile = MmkvManager.decodeServerConfig(guid) ?: continue
             val options = premiumOptions(entry)
             if (profile.finalMask != options.finalMask ||
-                profile.echConfigList != options.ech
+                profile.echConfigList != options.ech ||
+                profile.dialMode != options.dialMode
             ) {
                 profile.finalMask = options.finalMask
                 profile.echConfigList = options.ech
+                profile.dialMode = options.dialMode
                 MmkvManager.encodeServerConfig(guid, profile)
             }
         }
@@ -527,6 +543,8 @@ object TartarusPanelSync {
             FreeServer(
                 id = id,
                 host = obj.getString("host")?.takeIf { it.isNotBlank() },
+                port = obj.getInt("port"),
+                ddns = obj.getString("ddns")?.takeIf { it.isNotBlank() },
                 name = obj.getString("name") ?: id,
                 country = obj.getString("country") ?: "",
                 countryCode = obj.getString("country_code") ?: "",
@@ -798,13 +816,17 @@ object TartarusPanelSync {
     }
 
     /**
-     * A FreeGate server's endpoint (host, port): the lite entry's `host`
-     * on 443 (the SoftEther/native protocol port, and what the device
-     * ping measures) when present; otherwise the first `remote` line of
-     * an older cached entry's .ovpn. Internal for unit tests.
+     * A FreeGate server's endpoint (host, port): the lite entry's
+     * `host` on its per-server SoftEther TCP `port` (volunteer rows;
+     * 443 for academic relays and older cached entries), which is also
+     * what the device ping measures; otherwise the first `remote` line
+     * of an older cached entry's .ovpn. Internal for unit tests.
      */
     internal fun freeServerRemote(server: FreeServer): Pair<String, Int>? {
-        server.host?.takeIf { it.isNotBlank() }?.let { return it to 443 }
+        server.host?.takeIf { it.isNotBlank() }?.let { host ->
+            val port = server.port?.takeIf { it in 1..65535 } ?: 443
+            return host to port
+        }
         val b64 = server.ovpnBase64 ?: return null
         val config = try {
             String(Base64.getDecoder().decode(b64.replace("\\s".toRegex(), "")), StandardCharsets.UTF_8)

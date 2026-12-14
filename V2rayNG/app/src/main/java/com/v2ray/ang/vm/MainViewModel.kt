@@ -1235,10 +1235,23 @@ class MainViewModel(
         }
     }
 
-    fun testAllRealPing(onlyTcp: Boolean = false) {
+    fun testAllRealPing(
+        onlyTcp: Boolean = false,
+        groupId: String = uiState.value.selectedGroupId
+    ) {
         cancelAllPing()
-        val groupId = uiState.value.selectedGroupId
-        val servers = currentServers()
+        // Tartarus: the Servers/Custom tabs pass their own group
+        // explicitly. selectedGroupId alone is wrong here — it is
+        // only pointed at a tab's group when the bottom-nav tab is
+        // tapped, so opening the app on Servers tested whatever
+        // group was selected before (Matin, 2026-12-15: status pill
+        // showed 'Tests running: 2 / 2 Foxy' over 14 panel tiles
+        // and no ping ever landed on them).
+        if (uiState.value.selectedGroupId != groupId) {
+            setSelectedSubscriptionId(groupId)
+            _uiState.update { it.copy(selectedGroupId = groupId) }
+        }
+        val servers = mutableServerGroupState(groupId).value.servers
         if (servers.isEmpty()) {
             return
         }

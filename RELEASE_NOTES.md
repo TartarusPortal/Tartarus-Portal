@@ -1,24 +1,18 @@
-## Tartarus Portal 1.0.16 🚪🔥
+## Tartarus Portal 1.0.17 🚪🔥
 
 ### تغییرات این نسخه
-- 🦊 **ورود Foxy درست شد:** حالا کپچا داخل خود برنامه نمایش داده می‌شه و می‌تونید از صفحه‌ی ورود مرورگر موزیلا هم وارد اکانت فایرفاکس‌تون بشید.
-- 🌍 **انتخاب لوکیشن Foxy:** لیست کشورها با جست‌وجو و اسکرول، انتخاب کشور دلخواه و نمایش حجم مصرفی و باقی‌مونده با نوار پیشرفت.
-- 🎨 **دیزاین تمیزتر Foxy و Aether:** قاب مرتب برای لوکیشن‌ها و دکمه‌ی اتصال مشخص‌تر.
-- 🇬🇧 **رفع باگ کشور Aether:** انتخاب انگلیس (GB) از دکمه‌ی اتصال حالا واقعاً خروجی انگلیس می‌ده.
-- 🌙 **حالت تاریک کامل شد:** فعال‌کردن Dark Mode حالا کل برنامه رو تاریک می‌کنه.
-- 📝 **متن فارسی درست شد:** ترتیب کلمات متن‌های فارسی داخل برنامه اصلاح شد.
-- ⚡ **FreeGate جمع‌وجورتر:** لیست سرورهای رایگان کوچک‌تر و خواناتر شد.
+- 🕵️ **SNI-Spoofing با dialMode:** هسته به AndroidLibXrayLite v26.12.15 آپدیت شد؛ حالا می‌تونید برای هر سرور dialMode ست کنید (مثل `Decoy222.auto.chatgpt.com` و پریست‌های `oob.0` ، `oob.0,0` ، `ttl.10`) تا اتصال از فایروال‌های وایت‌لیستی رد بشه. این قابلیت کار پارسا (@parsa222) و پترنیهاست.
+- 🌐 **سرورهای FreeGate خیلی بیشتر شدن:** قبلاً لیست رایگان فقط حدود ۹۷ سرور از چند کشور محدود (بیشتر ژاپن و کره) داشت؛ حالا سرورهای داوطلبانه‌ی VPN Gate هم به لیست اضافه شدن و تعداد سرورها تقریباً دو برابر شده. سرورهای اروپایی و کشورهای متنوع‌تر هم وارد لیست شدن و هر سرور با پورت مخصوص خودش وصل می‌شه. لیست هر ساعت خودکار به‌روز می‌شه، پس اگه یه سرور کند یا قطع بود، انتخاب‌های بیشتری داری.
+- 🔲 **طرح جدید لیست سرورها:** سرورها به‌صورت مربع‌های کوچک چهار ستونه نمایش داده می‌شن؛ پرچم، اسم و پینگ هر سرور تمیز زیر هم.
+- ⚡ **پینگ زیر اسم سرور:** نتیجه‌ی تست Real Delay حالا زیر اسم هر سرور نوشته می‌شه؛ سبز تا 230ms و قرمز بالاتر از اون.
 
 ### What's new
-- 🦊 **Foxy sign-in fixed:** the CAPTCHA now appears inside the app, and you can also sign in through Mozilla's browser sign-in page.
-- 🌍 **Foxy location picker:** searchable, scrollable country list, plus quota usage and remaining data with a progress bar.
-- 🎨 **Cleaner Foxy & Aether design:** tidy framed location cards and a clearer connect button.
-- 🇬🇧 **Aether country fix:** choosing GB from the connect button now really exits in the UK.
-- 🌙 **Dark Mode completed:** enabling Dark Mode now darkens the whole app.
-- 📝 **Persian text fixed:** word order in Persian announcements inside the app is correct now.
-- ⚡ **Compact FreeGate:** the free server list is smaller and easier to read.
+- 🕵️ **SNI-Spoofing via dialMode:** core updated to AndroidLibXrayLite v26.12.15; set a per-server dialMode (e.g. `Decoy222.auto.chatgpt.com`, presets `oob.0`, `oob.0,0`, `ttl.10`) to pass whitelisted firewalls. By Parsa (@parsa222) and Patterniha.
+- 🌐 **Many more FreeGate servers:** the free list used to have only ~97 servers from a few countries (mostly Japan and Korea); now VPN Gate volunteer servers are included too, roughly doubling the list. European servers and more diverse countries now appear, each connecting on its own port. The list refreshes automatically every hour, so if one server is slow or down, you have many more to choose from.
+- 🔲 **New server list design:** servers are shown as mini square tiles in a 4-column grid — flag, name and ping, neatly stacked.
+- ⚡ **Ping under the server name:** Real Delay results now show under each server name; green up to 230 ms, red above.
 
 ### Credits
-Based On PattNG By Patterniha • Aether by CluvexStudio • Foxy core by Arman (arman-vpn-client) • FreeGate / SoftEther
+Based On PattNG By Patterniha • SNI-Spoofing / dialMode by Parsa (@parsa222) • Aether by CluvexStudio • Foxy core by Arman (arman-vpn-client) • FreeGate / SoftEther
 
 📥 APK: arm64-v8a — روی نسخه‌ی قبلی نصب می‌شه، نیازی به حذف نیست.

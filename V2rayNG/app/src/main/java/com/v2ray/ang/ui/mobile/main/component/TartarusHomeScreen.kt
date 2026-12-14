@@ -32,6 +32,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -341,7 +344,12 @@ fun TartarusHomeScreen(
                 TAB_CUSTOM -> TartarusCustomTab(
                     rows = customState.rows,
                     selectedGuid = uiState.selectedGuid,
-                    onAction = onAction
+                    onAction = onAction,
+                    onTest = {
+                        mainViewModel.testAllRealPing(
+                            groupId = AppConfig.DEFAULT_SUBSCRIPTION_ID
+                        )
+                    }
                 )
                 TAB_SETTINGS -> TartarusSettingsTab(onNavigate = onNavigate)
                 else -> TartarusServersTab(
@@ -350,6 +358,11 @@ fun TartarusHomeScreen(
                     panelSyncState = panelSyncState,
                     licenseStatus = panelStatus.license,
                     onAction = onAction,
+                    onTest = {
+                        mainViewModel.testAllRealPing(
+                            groupId = TartarusPanelSync.PANEL_GROUP_ID
+                        )
+                    },
                     onRefresh = { mainViewModel.refreshPanelServers() },
                     onActivateLicense = { code -> mainViewModel.activateLicense(code) },
                     onRemoveLicense = { mainViewModel.removeLicense() }
@@ -785,6 +798,7 @@ private fun TartarusServersTab(
     panelSyncState: PanelSyncState,
     licenseStatus: TartarusPanelSync.LicenseStatus,
     onAction: (MainAction) -> Unit,
+    onTest: () -> Unit,
     onRefresh: () -> Unit,
     onActivateLicense: (String) -> Unit,
     onRemoveLicense: () -> Unit
@@ -809,7 +823,7 @@ private fun TartarusServersTab(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .clickable { onAction(MainAction.TestRealAllServers) }
+                    .clickable(onClick = onTest)
                     .padding(end = 16.dp)
             )
             if (panelSyncState == PanelSyncState.Refreshing) {
@@ -859,19 +873,26 @@ private fun TartarusServersTab(
                 )
             }
         } else {
-            LazyColumn(
+            // C2 design (Matin, 2026-12-15, test): mini square
+            // tiles in a 4-column grid instead of full-width rows.
+            // Premium servers stay private: name + ping only, no
+            // edit, no share. Revert this commit to get rows back.
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 // The floating button covers the bottom-right corner;
-                // the padding lets the last row scroll above it.
-                contentPadding = PaddingValues(bottom = 88.dp)
+                // the padding lets the last tiles scroll above it.
+                contentPadding = PaddingValues(
+                    start = 12.dp, end = 12.dp, top = 4.dp, bottom = 88.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(rows, key = { it.guid }) { row ->
-                    TartarusServerRow(
+                gridItems(rows, key = { it.guid }) { row ->
+                    TartarusServerTile(
                         row = row,
                         isSelected = row.guid == selectedGuid,
-                        onSelect = { guid -> onAction(MainAction.SelectServer(guid)) },
-                        // Premium servers are private: no edit, no share.
-                        isPrivate = true
+                        onSelect = { guid -> onAction(MainAction.SelectServer(guid)) }
                     )
                 }
             }
@@ -1349,7 +1370,8 @@ private fun TartarusCountryHeader(group: TartarusFreeGate.FreeGateCountryGroup) 
 private fun TartarusCustomTab(
     rows: List<ServerRowUiModel>,
     selectedGuid: String?,
-    onAction: (MainAction) -> Unit
+    onAction: (MainAction) -> Unit,
+    onTest: () -> Unit
 ) {
     var showImportMenu by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1372,7 +1394,7 @@ private fun TartarusCustomTab(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .clickable { onAction(MainAction.TestRealAllServers) }
+                    .clickable(onClick = onTest)
                     .padding(end = 16.dp)
             )
             Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
@@ -2310,6 +2332,100 @@ private fun FoxySignInForm(
         enabled = email.isNotBlank() && password.isNotBlank()
     ) {
         Text(stringResource(R.string.tartarus_foxy_sign_in))
+    }
+}
+
+/**
+ * Split a leading flag emoji off a server name for the C2 tile
+ * (flag on top, name below): "🇸🇪 Sweden ¹" -> ("🇸🇪", "Sweden ¹").
+ * Names without a flag keep the full name and an empty flag.
+ * Regional-indicator flags are two surrogate pairs (4 UTF-16 units).
+ * Internal for unit tests.
+ */
+internal fun tartarusSplitFlagName(remarks: String): Pair<String, String> {
+    val trimmed = remarks.trim()
+    fun isRegionalIndicatorAt(index: Int): Boolean {
+        if (index + 1 >= trimmed.length) return false
+        val codePoint = Character.codePointAt(trimmed, index)
+        return codePoint in 0x1F1E6..0x1F1FF
+    }
+    if (isRegionalIndicatorAt(0) && isRegionalIndicatorAt(2)) {
+        val flag = trimmed.substring(0, 4)
+        val name = trimmed.substring(4).trim()
+        if (name.isNotEmpty()) return flag to name
+    }
+    return "" to trimmed
+}
+
+/**
+ * C2 mini square server tile (Servers tab, Matin's pick 2026-12-15,
+ * test): flag on top, small bold name, tiny ping/status line.
+ * Selected = gold border + gold-tinted background + check. Premium
+ * privacy unchanged: name + ping only, tap selects, no edit/share.
+ * Ping colors keep Matin's rule: green up to 230 ms, red above.
+ */
+@Composable
+private fun TartarusServerTile(
+    row: ServerRowUiModel,
+    isSelected: Boolean,
+    onSelect: (String) -> Unit
+) {
+    val (flag, name) = tartarusSplitFlagName(row.remarks)
+    // Ping line is always rendered under the name so the tile never
+    // jumps and the result is unmissable (Matin, 2026-12-15):
+    // tested = '139 ms' (green <=230, red above, '-1 ms' on
+    // failure), not tested yet = muted '— ms'.
+    val pingText = if (row.testDelayMillis == 0L) {
+        "— ms"
+    } else {
+        stringResource(R.string.server_test_delay_value, row.testDelayMillis)
+    }
+    val gold = Color(0xFFE8B33D)
+    Column(
+        modifier = Modifier
+            .height(78.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (isSelected) TartarusSelectedBg else TartarusCardBg)
+            .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = if (isSelected) gold else TartarusDivider,
+                shape = RoundedCornerShape(9.dp)
+            )
+            .clickable { onSelect(row.guid) }
+            .padding(horizontal = 3.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = flag.ifEmpty { "🌍" },
+            fontSize = 18.sp,
+            lineHeight = 20.sp,
+            maxLines = 1
+        )
+        TartarusBidiText(
+            text = name,
+            color = TartarusInk,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 3.dp)
+        )
+        Text(
+            text = if (isSelected) "✓ $pingText" else pingText,
+            color = when {
+                row.testDelayMillis > 230 || row.testDelayMillis < 0 ->
+                    TartarusAlert
+                row.testDelayMillis > 0 -> TartarusGreen
+                isSelected -> gold
+                else -> TartarusMuted
+            },
+            fontSize = 9.5.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.padding(top = 2.dp)
+        )
     }
 }
 

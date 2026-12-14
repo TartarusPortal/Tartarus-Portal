@@ -157,7 +157,9 @@ object TartarusSoftEther {
      * comes from its .ovpn `remote` line (see [TartarusPanelSync.freeServerRemote]).
      * Pure, so unit tests cover it: the server is a VPN Gate relay, so
      * the credentials are always VPN Gate's public default and the hub
-     * is always `vpngate`; the transport is always TCP on port 443.
+     * is always `vpngate`; the transport is always TCP, on [port] —
+     * 443 for academic relays, the per-server SSL-VPN TCP port for
+     * volunteer relays from the website table.
      * The local TUN address/prefix mirror the vpngate-connector
      * reference app (10.21.0.2/19). Internal for unit tests.
      */
@@ -178,6 +180,9 @@ object TartarusSoftEther {
         // Null = direct, SNI is [host] as before. The field itself is
         // added to the module by gradle/patch-softether-tls-sni.py in CI.
         tlsServerName: String? = null,
+        // CHAIN: the real server's TCP port for the TLS identity;
+        // volunteer relays are not on 443.
+        tlsPort: Int = SOFTETHER_TCP_PORT,
     ): ConnectionConfig {
         return ConnectionConfig(
             serverHost = host,
@@ -253,7 +258,7 @@ object TartarusSoftEther {
             clientVersion = BuildConfig.VERSION_NAME,
             clientBuild = BuildConfig.VERSION_CODE,
             tlsServerName = tlsServerName,
-            tlsServerPort = if (tlsServerName != null) SOFTETHER_TCP_PORT else null,
+            tlsServerPort = if (tlsServerName != null) tlsPort else null,
         )
     }
 
@@ -343,7 +348,9 @@ object TartarusSoftEther {
         // the FreeGate host directly; null = direct.
         chainPort: Int? = null,
     ): Boolean {
-        val host = TartarusPanelSync.freeServerRemote(server)?.first
+        val remote = TartarusPanelSync.freeServerRemote(server)
+        val host = remote?.first
+        val serverPort = remote?.second ?: SOFTETHER_TCP_PORT
         if (host.isNullOrBlank()) {
             _state.value = SoftEtherState.Failed("no-config")
             return false
@@ -361,9 +368,10 @@ object TartarusSoftEther {
                     port = chainPort,
                     excludedApps = listOf(context.packageName),
                     tlsServerName = host,
+                    tlsPort = serverPort,
                 )
             } else {
-                buildConnectionConfig(server, host)
+                buildConnectionConfig(server, host, port = serverPort)
             }
             val intent = Intent(context, SoftEtherVpnService::class.java).apply {
                 action = SoftEtherVpnService.ACTION_CONNECT

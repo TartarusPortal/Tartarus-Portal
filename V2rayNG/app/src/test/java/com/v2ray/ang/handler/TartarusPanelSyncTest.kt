@@ -243,6 +243,24 @@ class TartarusPanelSyncTest {
     }
 
     @Test
+    fun parseFreeServersReadsVolunteerPortAndDdns() {
+        // Website volunteer row: per-server SSL-VPN TCP port + DDNS
+        // name; connect/ping must dial that port, not 443.
+        val servers = TartarusPanelSync.parseFreeServers(
+            """[{"id":"vg-203-0-113-74-1760","host":"203.0.113.74","port":1760,
+            "ddns":"vpn111.opengw.net","name":"vpn111","country":"Lithuania",
+            "country_code":"LT","ping":12,"score":164340,"ovpn_proto":"tcp"}]"""
+        )
+        assertEquals(1, servers.size)
+        assertEquals(1760, servers[0].port)
+        assertEquals("vpn111.opengw.net", servers[0].ddns)
+        assertEquals("203.0.113.74" to 1760, TartarusPanelSync.freeServerRemote(servers[0]))
+        // Older cached entry without a port still dials 443.
+        val old = servers[0].copy(port = null)
+        assertEquals("203.0.113.74" to 443, TartarusPanelSync.freeServerRemote(old))
+    }
+
+    @Test
     fun parseAppConfigReadsPanelLinks() {
         // The admin panel's app_config (snake_case JSON) becomes the
         // remote-config the app uses for its Telegram channel link.
@@ -313,11 +331,13 @@ class TartarusPanelSyncTest {
             add("options", JsonObject().apply {
                 addProperty("finalMask", "{\"tcp\":[]}")
                 addProperty("ech", "ech-list")
+                addProperty("dialMode", "Decoy222.auto.chess.com")
             })
         }
         val options = TartarusPanelSync.premiumOptions(withOptions)
         assertEquals("{\"tcp\":[]}", options.finalMask)
         assertEquals("ech-list", options.ech)
+        assertEquals("Decoy222.auto.chess.com", options.dialMode)
 
         // No options block / blank strings mean "clear the fields".
         assertNull(TartarusPanelSync.premiumOptions(JsonObject()).finalMask)
@@ -325,10 +345,12 @@ class TartarusPanelSyncTest {
             add("options", JsonObject().apply {
                 addProperty("finalMask", "  ")
                 addProperty("ech", "")
+                addProperty("dialMode", "  ")
             })
         }
         assertNull(TartarusPanelSync.premiumOptions(blank).finalMask)
         assertNull(TartarusPanelSync.premiumOptions(blank).ech)
+        assertNull(TartarusPanelSync.premiumOptions(blank).dialMode)
     }
 
     @Test
