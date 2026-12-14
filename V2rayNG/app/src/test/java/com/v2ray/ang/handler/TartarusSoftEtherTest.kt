@@ -118,7 +118,7 @@ class TartarusSoftEtherTest {
         assertEquals(1760, config.serverPort)
         assertEquals("vpngate", config.virtualHub)
         assertTrue(config.useTcp)
-        assertTrue(config.fullDuplex)
+        assertEquals(true, config.fullDuplex)
         // Chain keeps the real port as the TLS identity port.
         val chained = TartarusSoftEther.buildConnectionConfig(
             server, "127.0.0.1", port = 46067,
