@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -33,6 +34,16 @@ class TartarusBidiTextTest {
     @Test
     fun mostlyLatinNameWithOnePersianWord_staysLtr() {
         assertFalse(tartarusTextIsRtl("Muse Ai - موقت"))
+    }
+
+    @Test
+    fun splitFlagName_separatesFlagFromName() {
+        // C2 tile: flag on top, name below, no duplication.
+        assertEquals("🇸🇪" to "Sweden ¹", tartarusSplitFlagName("🇸🇪 Sweden ¹"))
+        assertEquals("🇳🇱" to "Amsterdam ¹", tartarusSplitFlagName("🇳🇱 Amsterdam ¹"))
+        // No flag: full name kept, empty flag (tile shows a globe).
+        assertEquals("" to "Muse Ai - موقت", tartarusSplitFlagName("Muse Ai - موقت"))
+        assertEquals("" to "Cloud CDN ¹", tartarusSplitFlagName("Cloud CDN ¹"))
     }
 
     @Test
