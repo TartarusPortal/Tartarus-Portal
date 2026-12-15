@@ -55,7 +55,7 @@ object CoreServiceManager {
     // Tartarus TEST: the Masque tab profile fails loudly after this long
     // instead of "still connecting" forever; stock Aether profiles keep
     // the unbounded warm-up (scans can legitimately take minutes).
-    private const val TARTARUS_MASQUE_WARM_UP_CAP_MS = 120_000L
+    private const val TARTARUS_MASQUE_WARM_UP_CAP_MS = 40_000L
     private const val TARTARUS_MASQUE_GUID = "tartarus-masque-gool"
 
     private val coreController: CoreController = CoreNativeManager.newCoreController(CoreCallback())

@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.telephony.TelephonyManager
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
@@ -451,12 +452,17 @@ open class MainActivity : HelperBaseComponentActivity() {
      * libaether, Xray dials its SOCKS5), so connecting stops
      * SoftEther/OpenVPN/Foxy first — one engine at a time.
      */
+    /** TartarusPortal: generation counter cancelling a running Masque fallback walk. */
+    @Volatile
+    private var masqueFallbackGeneration = 0
+
     private fun handleMasqueToggle(country: String?, transport: String? = null, forceRestart: Boolean = false) {
         val masqueSelected = mainViewModel.uiState.value.selectedGuid == TartarusMasque.PROFILE_GUID
         if (TartarusMasque.toggleDecision(
                 mainViewModel.uiState.value.isRunning, masqueSelected, forceRestart
             ) == TartarusMasque.ToggleDecision.STOP
         ) {
+            masqueFallbackGeneration++
             LauncherManager.stopService(this)
             mainViewModel.onAction(MainAction.RefreshServiceState)
             return
@@ -466,9 +472,92 @@ open class MainActivity : HelperBaseComponentActivity() {
         if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
         if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
         if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
-        TartarusMasque.ensureProfile(country, transport)
-        mainViewModel.onAction(MainAction.RefreshGroups)
-        requestServiceStart()
+        // VPN permission dialog first: one plain start, fallback walk
+        // from the next tap once permission exists.
+        if (SettingsManager.isVpnMode() && VpnService.prepare(this) != null) {
+            TartarusMasque.ensureProfile(country, transport)
+            mainViewModel.onAction(MainAction.RefreshGroups)
+            requestServiceStart()
+            return
+        }
+        startMasqueFallback(country, transport)
+    }
+
+    /**
+     * TartarusPortal 2026-12-15: sequential MASQUE fallback. Walks
+     * the operator-ordered SNI plan (H3 STUN first, then H2, then
+     * next SNI), each attempt gated on real traffic (upload +
+     * response through the tunnel), remembers the last good combo
+     * per operator, and logs operator/transport/SNI/failure stage
+     * for Diagnostics. Capped plan, short per-attempt deadline.
+     */
+    private fun startMasqueFallback(country: String?, transport: String?) {
+        val generation = ++masqueFallbackGeneration
+        val telephony = getSystemService(TelephonyManager::class.java)
+        val operator = TartarusMasque.operatorOf(
+            telephony?.networkOperatorName, telephony?.networkOperator
+        )
+        val lastGood = TartarusMasque.decodeAttempt(
+            MmkvManager.decodeSettingsString(
+                AppConfig.PREF_MASQUE_LAST_GOOD + operator.name
+            )
+        )
+        val plan = TartarusMasque.attemptPlan(
+            operator, TartarusMasque.transportOf(transport), lastGood
+        )
+        LogUtil.w(
+            AppConfig.TAG,
+            "TartarusMasque: fallback start operator=$operator " +
+                "plan=${plan.joinToString { TartarusMasque.encodeAttempt(it) }}"
+        )
+        Thread {
+            for ((index, attempt) in plan.withIndex()) {
+                if (generation != masqueFallbackGeneration) return@Thread
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "TartarusMasque: attempt ${index + 1}/${plan.size} " +
+                        "operator=$operator transport=${attempt.transport} sni=${attempt.sni}"
+                )
+                runOnUiThread {
+                    TartarusMasque.ensureProfile(country, attempt.transport.name, attempt.sni)
+                    mainViewModel.onAction(MainAction.RefreshGroups)
+                    requestServiceStart()
+                }
+                val deadline = System.currentTimeMillis() + 30_000
+                var stage = "timeout"
+                while (System.currentTimeMillis() < deadline &&
+                    generation == masqueFallbackGeneration
+                ) {
+                    Thread.sleep(3_000)
+                    val probe = TartarusMasque.probeTraffic(SettingsManager.getSocksPort())
+                    stage = probe.stage
+                    if (probe.ok) {
+                        MmkvManager.encodeSettings(
+                            AppConfig.PREF_MASQUE_LAST_GOOD + operator.name,
+                            TartarusMasque.encodeAttempt(attempt)
+                        )
+                        LogUtil.w(
+                            AppConfig.TAG,
+                            "TartarusMasque: success operator=$operator " +
+                                "transport=${attempt.transport} sni=${attempt.sni} stage=$stage"
+                        )
+                        return@Thread
+                    }
+                }
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "TartarusMasque: failed operator=$operator " +
+                        "transport=${attempt.transport} sni=${attempt.sni} stage=$stage"
+                )
+                if (generation != masqueFallbackGeneration) return@Thread
+                runOnUiThread { LauncherManager.stopService(this) }
+                Thread.sleep(1_500)
+            }
+            if (generation == masqueFallbackGeneration) {
+                LogUtil.e(AppConfig.TAG, "TartarusMasque: all attempts failed operator=$operator")
+                runOnUiThread { toast(R.string.tartarus_masque_timeout) }
+            }
+        }.start()
     }
 
     private fun requestServiceStart() {
