@@ -55,6 +55,7 @@
     <string name="tartarus_license_locked_hint">Only the free servers are visible. Enter a license code to unlock all premium servers.</string>
     <string name="tartarus_license_code_hint">License code</string>
     <string name="tartarus_license_activate">Activate</string>
+    <string name="tartarus_license_buy">To buy a license code, message us on Telegram</string>
     <string name="tartarus_license_device_mismatch">This code is active on another device. Remove it there first, then activate here.</string>
     <string name="app_widget_name">Switch</string>
     <string name="app_tile_name">Switch</string>

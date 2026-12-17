@@ -380,6 +380,7 @@ fun TartarusHomeScreen(
                     selectedGuid = uiState.selectedGuid,
                     panelSyncState = panelSyncState,
                     licenseStatus = panelStatus.license,
+                    supportUrl = panelStatus.appConfig.support_url.ifBlank { panelStatus.appConfig.telegram_channel },
                     onAction = onAction,
                     onTest = {
                         mainViewModel.testAllRealPing(
@@ -864,6 +865,7 @@ private fun TartarusServersTab(
     selectedGuid: String?,
     panelSyncState: PanelSyncState,
     licenseStatus: TartarusPanelSync.LicenseStatus,
+    supportUrl: String,
     onAction: (MainAction) -> Unit,
     onTest: () -> Unit,
     onRefresh: () -> Unit,
@@ -922,6 +924,7 @@ private fun TartarusServersTab(
         // free-tier premium servers; entering a code unlocks the rest.
         TartarusLicenseCard(
             licenseStatus = licenseStatus,
+            supportUrl = supportUrl,
             onActivateLicense = onActivateLicense,
             onRemoveLicense = onRemoveLicense
         )
@@ -976,10 +979,12 @@ private fun TartarusServersTab(
 @Composable
 private fun TartarusLicenseCard(
     licenseStatus: TartarusPanelSync.LicenseStatus,
+    supportUrl: String,
     onActivateLicense: (String) -> Unit,
     onRemoveLicense: () -> Unit
 ) {
     var code by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1075,6 +1080,23 @@ private fun TartarusLicenseCard(
                         .padding(horizontal = 8.dp, vertical = 8.dp)
                 )
             }
+        }
+        if (supportUrl.isNotBlank()) {
+            Text(
+                text = stringResource(R.string.tartarus_license_buy),
+                color = TartarusAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clickable {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(supportUrl))
+                            )
+                        }
+                    }
+                    .padding(top = 10.dp)
+            )
         }
     }
 }

@@ -55,6 +55,7 @@
     <string name="tartarus_license_locked_hint">فقط سرورهای رایگان دیده می‌شوند. برای باز شدن همه‌ی سرورهای پریمیوم کد لایسنس وارد کنید.</string>
     <string name="tartarus_license_code_hint">کد لایسنس</string>
     <string name="tartarus_license_activate">فعال‌سازی</string>
+    <string name="tartarus_license_buy">برای خرید کد لایسنس در تلگرام به ما پیام دهید</string>
     <string name="tartarus_license_device_mismatch">این کد روی دستگاه دیگری فعال است. اول آنجا حذفش کنید، بعد اینجا فعال کنید.</string>
     <string name="app_widget_name">تعویض</string>
     <string name="app_tile_name">تعویض</string>
