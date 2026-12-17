@@ -157,6 +157,9 @@ object TartarusPanelSync {
         val valid: Boolean = false,
         val label: String? = null,
         val expiresAt: Long? = null,
+        /** Panel rejection reason: device_mismatch = the code is bound
+         * to another device (one-device lock, 2026-12-17). */
+        val reason: String? = null,
     )
 
     /**
@@ -232,11 +235,18 @@ object TartarusPanelSync {
         }
     }
 
-    /** The lite config URL, with the stored license code when one exists.
+    /** The lite config URL, with the stored license code and this
+     * device's anonymous id when a code exists — the panel binds the
+     * code to the first device that presents it and rejects others.
      * Internal for unit tests. */
-    internal fun panelConfigUrl(licenseCode: String?): String {
+    internal fun panelConfigUrl(licenseCode: String?, device: String? = null): String {
         val code = licenseCode?.trim()?.takeIf { it.isNotEmpty() } ?: return PANEL_CONFIG_URL
-        return "$PANEL_CONFIG_URL?license=${encode(code)}"
+        val dev = device?.trim()?.takeIf { it.isNotEmpty() }
+        return if (dev == null) {
+            "$PANEL_CONFIG_URL?license=${encode(code)}"
+        } else {
+            "$PANEL_CONFIG_URL?license=${encode(code)}&device=${encode(dev)}"
+        }
     }
 
     /**
@@ -249,7 +259,7 @@ object TartarusPanelSync {
     fun refreshFromPanel(): PanelSyncResult? {
         return try {
             val body = HttpUtil.getUrlContent(
-                UrlContentRequest(url = panelConfigUrl(storedLicenseCode()), timeout = 15000),
+                UrlContentRequest(url = panelConfigUrl(storedLicenseCode(), deviceId()), timeout = 15000),
             ) ?: return null
             val config = JsonUtil.fromJsonSafe(body, PanelConfig::class.java) ?: return null
 
@@ -497,6 +507,41 @@ object TartarusPanelSync {
             }
         } catch (e: Exception) {
             LogUtil.d("TartarusPanelSync", "heartbeat failed: ${e.message}")
+        }
+    }
+
+    const val PANEL_LICENSE_REMOVE_URL = "https://tartarus.cv/api/license/remove"
+
+    /** Remove-license request body. Pure; internal for unit tests. */
+    internal fun licenseRemoveBody(device: String, license: String): String {
+        return JsonObject().apply {
+            addProperty("device", device)
+            addProperty("license", license)
+        }.toString()
+    }
+
+    /**
+     * Frees the one-device lock for the stored code on the panel, so it
+     * can activate again (same or another device). Blocking network —
+     * call off the main thread. False when the panel could not be
+     * reached or refused; the caller still clears the local code and
+     * the panel reset remains the fallback. Never throws.
+     */
+    fun removeLicenseOnPanel(): Boolean {
+        val code = storedLicenseCode() ?: return true
+        return try {
+            val request = Request.Builder()
+                .url(PANEL_LICENSE_REMOVE_URL)
+                .post(licenseRemoveBody(deviceId(), code).toRequestBody("application/json".toMediaType()))
+                .build()
+            val client = OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .build()
+            client.newCall(request).execute().use { it.isSuccessful }
+        } catch (e: Exception) {
+            LogUtil.d("TartarusPanelSync", "license remove failed: ${e.message}")
+            false
         }
     }
 

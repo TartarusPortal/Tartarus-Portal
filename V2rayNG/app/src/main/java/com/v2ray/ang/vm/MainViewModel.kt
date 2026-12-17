@@ -910,11 +910,16 @@ class MainViewModel(
         refreshPanelServers()
     }
 
-    /** Tartarus Portal: removes the stored license code and refreshes
-     * back to the free-tier premium list. */
+    /** Tartarus Portal: frees the one-device lock on the panel, removes
+     * the stored license code, and refreshes back to the free-tier
+     * premium list. The code can then activate again on this or
+     * another device. */
     fun removeLicense() {
-        TartarusPanelSync.storeLicenseCode("")
-        refreshPanelServers()
+        viewModelScope.launch(ioDispatcher) {
+            TartarusPanelSync.removeLicenseOnPanel()
+            TartarusPanelSync.storeLicenseCode("")
+            refreshPanelServers()
+        }
     }
 
     private fun exportAllAsync() {

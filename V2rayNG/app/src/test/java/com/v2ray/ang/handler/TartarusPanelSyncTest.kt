@@ -367,6 +367,11 @@ class TartarusPanelSyncTest {
             "https://tartarus.cv/api/config-lite?license=TP-TEST-CODE",
             TartarusPanelSync.panelConfigUrl("TP-TEST-CODE"),
         )
+        // One-device lock: the device id rides along with the code.
+        assertEquals(
+            "https://tartarus.cv/api/config-lite?license=TP-TEST-CODE&device=device-1234",
+            TartarusPanelSync.panelConfigUrl("TP-TEST-CODE", "device-1234"),
+        )
     }
 
     @Test
@@ -378,6 +383,12 @@ class TartarusPanelSyncTest {
         assertEquals("Tester", valid.label)
         assertEquals(1893456000000L, valid.expiresAt)
         assertFalse(TartarusPanelSync.parseLicenseStatus("""{"valid":false}""").valid)
+        assertEquals(
+            "device_mismatch",
+            TartarusPanelSync.parseLicenseStatus(
+                """{"valid":false,"reason":"device_mismatch"}"""
+            ).reason,
+        )
         assertFalse(TartarusPanelSync.parseLicenseStatus("not json").valid)
     }
 

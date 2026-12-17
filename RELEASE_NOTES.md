@@ -1,15 +1,16 @@
-## Tartarus Portal 1.0.18 (TEST) 🚪🔥
+## Tartarus Portal 1.0.19 (TEST) 🚪🔥
 
 نسخه‌ی تستی — منتشر عمومی نشده.
 
 ### تغییرات
-- 🌐 **Masque مقاوم‌تر شد:** به‌جای یک SNI ثابت، اپ حالا چند SNI را به‌ترتیب امتحان می‌کند (chatgpt.com ، grok.com ، www.chess.com و زیر‌دامنه‌های گمنام‌ترشان). ترتیب بر اساس اپراتور است: همراه اول grok/chess اول، ایرانسل chatgpt اول.
-- 🔁 **Fallback خودکار:** اول H3 با STUN opener، بعد H2، بعد SNI بعدی؛ هر تلاش فقط وقتی موفق حساب می‌شود که ترافیک واقعی (آپلود کوچک + پاسخ) از تونل رد شود، نه فقط وصل شدن ظاهری.
-- 🧠 ترکیب سالم برای هر اپراتور به خاطر سپرده می‌شود و دفعه‌ی بعد اول همان امتحان می‌شود.
-- 🩺 لاگ Diagnostics اپراتور، H2/H3، ‏SNI و مرحله‌ی شکست هر تلاش را نشان می‌دهد.
+- 🧭 **ترتیب تب‌ها عوض شد:** Aether ، FreeGate ، Foxy ، بعد Servers. اپ روی تب Aether باز می‌شود تا اول موتورهای رایگان دیده شوند.
+- 🔐 **لایسنس روی یک دستگاه قفل می‌شود:** کد روی اولین دستگاهی که فعال شود قفل می‌شود و دستگاه دوم رد می‌شود. با Remove license قفل آزاد می‌شود و کد دوباره قابل فعال‌سازی است.
+- 🌐 **Masque مقاوم‌تر:** چند SNI به‌ترتیب اپراتور امتحان می‌شود، اول H3 با STUN opener، بعد H2، بعد SNI بعدی؛ موفقیت فقط با ترافیک واقعی سنجیده می‌شود.
 
 ### What's new (test)
-- Multi-SNI sequential MASQUE fallback, operator-aware order (MCI grok/chess first, Irancell chatgpt first), H3 STUN then H2 then next SNI, real-traffic success gate, last-good memory per operator, diagnostics logging.
+- Free-first tab order (Aether, FreeGate, Foxy, Servers), Masque landing tab.
+- One-device license lock with Remove-to-reactivate and panel reset.
+- Multi-SNI sequential MASQUE fallback with real-traffic success gate.
 
 ### Credits
 Based On PattNG By Patterniha • Aether by CluvexStudio • SNI-Spoofing / dialMode by Parsa (@parsa222)

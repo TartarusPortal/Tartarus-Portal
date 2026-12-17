@@ -229,7 +229,10 @@ fun TartarusHomeScreen(
     val softEtherState by mainViewModel.softEtherState.collectAsStateWithLifecycle()
     val selectedFreeServerId by mainViewModel.selectedFreeServerId.collectAsStateWithLifecycle()
     val displayText = mainViewModel.formatStatus(uiState.status)
-    var selectedTab by rememberSaveable { mutableIntStateOf(TAB_SERVERS) }
+    // 2026-12-17 (Matin): free engines first — Aether/Masque is the
+    // landing tab, Servers/Premium sits after Foxy so free users are
+    // pushed to Aether/FreeGate/Foxy before the paid servers.
+    var selectedTab by rememberSaveable { mutableIntStateOf(TAB_MASQUE) }
     // Masque country/transport live here, not in the tab, so the
     // round FAB connects with the same choice as the tab button
     // (2026-12-13: FAB sent Auto, exit always NL).
@@ -239,14 +242,19 @@ fun TartarusHomeScreen(
     }
 
     // Panel tab visibility: when the panel hides the tab the user is
-    // on, fall back to Servers (always visible).
+    // on, fall back along the free-first order (Masque, then FreeGate,
+    // then Servers which is always visible).
     val showFreeGateTab = panelStatus.appConfig.showFreeGate
     val showMasqueTab = panelStatus.appConfig.showMasque
     LaunchedEffect(showFreeGateTab, showMasqueTab) {
         if ((selectedTab == TAB_FREEGATE && !showFreeGateTab) ||
             (selectedTab == TAB_MASQUE && !showMasqueTab)
         ) {
-            selectedTab = TAB_SERVERS
+            selectedTab = when {
+                showMasqueTab -> TAB_MASQUE
+                showFreeGateTab -> TAB_FREEGATE
+                else -> TAB_SERVERS
+            }
         }
     }
 
@@ -416,8 +424,8 @@ fun TartarusHomeScreen(
             }
         }
 
-        // Android bottom navigation: Servers / FreeGate / Masque /
-        // Custom / Settings. Switching to Servers/Custom also points
+        // Android bottom navigation: Masque (Aether) / FreeGate / Foxy /
+        // Servers / Custom / Settings. Switching to Servers/Custom also points
         // the selected group at that tab's servers (the Test action
         // tests the selected group's servers).
         TartarusBottomNav(
@@ -702,22 +710,6 @@ private fun TartarusBottomNav(
             .background(TartarusSurface),
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        TartarusNavItem(
-            tab = TAB_SERVERS,
-            labelRes = R.string.tartarus_tab_servers,
-            iconRes = R.drawable.ic_subscriptions_24dp,
-            selectedTab = selectedTab,
-            onSelect = onSelect
-        )
-        if (showFreeGateTab) {
-            TartarusNavItem(
-                tab = TAB_FREEGATE,
-                labelRes = R.string.tartarus_tab_freegate,
-                iconRes = R.drawable.ic_privacy_24dp,
-                selectedTab = selectedTab,
-                onSelect = onSelect
-            )
-        }
         if (showMasqueTab) {
             TartarusNavItem(
                 tab = TAB_MASQUE,
@@ -727,11 +719,27 @@ private fun TartarusBottomNav(
                 onSelect = onSelect
             )
         }
+        if (showFreeGateTab) {
+            TartarusNavItem(
+                tab = TAB_FREEGATE,
+                labelRes = R.string.tartarus_tab_freegate,
+                iconRes = R.drawable.ic_privacy_24dp,
+                selectedTab = selectedTab,
+                onSelect = onSelect
+            )
+        }
         // TEST build: Foxy stays visible regardless of panel toggles.
         TartarusNavItem(
             tab = TAB_FOXY,
             labelRes = R.string.tartarus_tab_foxy,
             iconRes = R.drawable.ic_privacy_24dp,
+            selectedTab = selectedTab,
+            onSelect = onSelect
+        )
+        TartarusNavItem(
+            tab = TAB_SERVERS,
+            labelRes = R.string.tartarus_tab_servers,
+            iconRes = R.drawable.ic_subscriptions_24dp,
             selectedTab = selectedTab,
             onSelect = onSelect
         )
@@ -967,6 +975,15 @@ private fun TartarusLicenseCard(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
             )
+            if (licenseStatus.reason == "device_mismatch") {
+                Text(
+                    text = stringResource(R.string.tartarus_license_device_mismatch),
+                    color = TartarusAlert,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextField(
                     value = code,
