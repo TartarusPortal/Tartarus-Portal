@@ -540,6 +540,7 @@ class MainViewModel(
             MainAction.Exit,
             MainAction.ToggleService,
             MainAction.ToggleFreeGate,
+            is MainAction.ToggleFreeGateAuto,
             MainAction.TestCurrentServer,
             MainAction.ImportQRcode,
             MainAction.ImportConfigLocal,
