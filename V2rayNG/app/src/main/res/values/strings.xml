@@ -36,6 +36,12 @@
     <string name="tartarus_freegate_score">Score %1$d</string>
     <string name="tartarus_freegate_count">%1$d servers</string>
     <string name="tartarus_freegate_no_match">No servers match the search</string>
+    <string name="tartarus_freegate_auto_connection">Auto Connection</string>
+    <string name="tartarus_freegate_manual_connection">Manual Connection</string>
+    <string name="tartarus_freegate_auto_country">Auto</string>
+    <string name="tartarus_freegate_auto_hint">Fastest by speed — dead servers are skipped automatically</string>
+    <string name="tartarus_freegate_auto_log">Connection log</string>
+    <string name="tartarus_freegate_auto_log_empty">Tap Connect — the fastest server will be selected for you.</string>
     <string name="tartarus_share_server">Share server</string>
     <string name="tartarus_based_on">Based On PattNG By Patterniha</string>
     <string name="tartarus_diagnostics">Diagnostics</string>

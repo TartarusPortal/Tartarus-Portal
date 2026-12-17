@@ -61,6 +61,11 @@ sealed interface MainAction {
      * selected FreeGate server and the OpenVPN state.
      */
     data object ToggleFreeGate : MainAction
+
+    /** Tartarus: FreeGate Auto Connection — fastest-by-speed attempt
+     * sequence for [countryCode] (null = Auto country); disconnects
+     * when SoftEther/auto is already running. */
+    data class ToggleFreeGateAuto(val countryCode: String? = null) : MainAction
     data object ToggleFoxy : MainAction
 
     /** Tartarus TEST: toggles Masque (Aether gool); [country] is the NAT64 exit, null = Auto;

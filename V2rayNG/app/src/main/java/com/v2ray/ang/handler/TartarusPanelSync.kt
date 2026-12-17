@@ -105,6 +105,9 @@ object TartarusPanelSync {
         val countryCode: String,
         val ping: Int?,
         val score: Int?,
+        /** VPN Gate reported line speed (Mbps); Auto Connection ranks
+         * by this, never by ping. Null in older cached lists. */
+        val speedMbps: Double? = null,
         val proto: String?,
         /**
          * The server's .ovpn config, base64 (the panel's `ovpn_base64`).
@@ -172,12 +175,18 @@ object TartarusPanelSync {
         val license: LicenseStatus = LicenseStatus(),
         val onlineUsers: Int = 0,
         val appConfig: TartarusAppConfig = TartarusAppConfig(),
+        /** Panel server name -> subscription/category, for Servers E grouping. */
+        val serverCategories: Map<String, String> = emptyMap(),
+        /** Starred server names: Matin's own clean dedicated servers. */
+        val starredServers: Set<String> = emptySet(),
     )
 
     private val _status = MutableStateFlow(
         PanelStatus(
             license = cachedLicenseStatus(),
             appConfig = cachedAppConfig(),
+            serverCategories = cachedServerCategories(),
+            starredServers = cachedStarredServers(),
         )
     )
     val status: StateFlow<PanelStatus> = _status.asStateFlow()
@@ -290,6 +299,10 @@ object TartarusPanelSync {
             // Per-server panel options (FinalMask / ECH / dialMode) land on the
             // imported profiles; see applyPremiumOptions for the matching.
             applyPremiumOptions(config.premium.orEmpty())
+            val serverCategories = premiumCategories(config.premium.orEmpty())
+            MmkvManager.encodeTartarusServerCategories(JsonUtil.toJson(serverCategories))
+            val starredServers = premiumStarred(config.premium.orEmpty())
+            MmkvManager.encodeTartarusStarredServers(JsonUtil.toJson(starredServers))
 
             // Free: cache the raw list on device so the FreeGate tab works
             // offline; SoftEther connects to each entry's host.
@@ -312,6 +325,8 @@ object TartarusPanelSync {
                 onlineUsers = config.online_users,
                 appConfig = config.app_config?.let { normalizeAppConfig(it) }
                     ?: _status.value.appConfig,
+                serverCategories = serverCategories,
+                starredServers = starredServers,
             )
 
             PanelSyncResult(premiumImported = imported, freeCount = freeList.size)
@@ -319,6 +334,59 @@ object TartarusPanelSync {
             LogUtil.e(AppConfig.TAG, "TartarusPanelSync: panel refresh failed", e)
             null
         }
+    }
+
+    /** Extracts name -> category/source from premium entries, panel order kept. */
+    internal fun premiumCategories(entries: List<JsonObject>): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        for (entry in entries) {
+            val name = entry.getString("name")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val category = entry.getString("category")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: entry.getString("source")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "Tartarus Portal"
+            out[name] = category
+        }
+        return out
+    }
+
+    /** Names of starred premium entries (own clean dedicated servers). */
+    internal fun premiumStarred(entries: List<JsonObject>): Set<String> {
+        val out = LinkedHashSet<String>()
+        for (entry in entries) {
+            val name = entry.getString("name")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val starred = try {
+                entry.get("starred")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+            } catch (e: Exception) { false }
+            if (starred) out.add(name)
+        }
+        return out
+    }
+
+    fun cachedStarredServers(): Set<String> {
+        val json = MmkvManager.decodeTartarusStarredServers() ?: return emptySet()
+        return parseStarredServers(json)
+    }
+
+    internal fun parseStarredServers(json: String): Set<String> {
+        val parsed = JsonUtil.fromJsonSafe(json, List::class.java) ?: return emptySet()
+        return parsed.mapNotNull { it?.toString()?.trim()?.takeIf { n -> n.isNotEmpty() } }
+            .toCollection(LinkedHashSet())
+    }
+
+    fun cachedServerCategories(): Map<String, String> {
+        val json = MmkvManager.decodeTartarusServerCategories() ?: return emptyMap()
+        return parseServerCategories(json)
+    }
+
+    internal fun parseServerCategories(json: String): Map<String, String> {
+        val parsed = JsonUtil.fromJsonSafe(json, Map::class.java) ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for ((k, v) in parsed) {
+            val name = k?.toString()?.trim().orEmpty()
+            val category = v?.toString()?.trim().orEmpty()
+            if (name.isNotEmpty() && category.isNotEmpty()) out[name] = category
+        }
+        return out
     }
 
     /** The free servers cached on device (from the last successful fetch). */
@@ -595,6 +663,9 @@ object TartarusPanelSync {
                 countryCode = obj.getString("country_code") ?: "",
                 ping = obj.getInt("ping"),
                 score = obj.getInt("score"),
+                speedMbps = runCatching {
+                    obj.get("speed_mbps")?.takeIf { it.isJsonPrimitive }?.asDouble
+                }.getOrNull()?.takeIf { it > 0 },
                 proto = obj.getString("ovpn_proto"),
                 ovpnBase64 = obj.getString("ovpn_base64"),
             )

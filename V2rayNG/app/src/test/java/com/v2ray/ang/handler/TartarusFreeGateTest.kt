@@ -19,6 +19,7 @@ class TartarusFreeGateTest {
         countryCode: String = "",
         ping: Int? = null,
         score: Int? = null,
+        speedMbps: Double? = null,
     ) = TartarusPanelSync.FreeServer(
         id = id,
         name = name,
@@ -26,6 +27,7 @@ class TartarusFreeGateTest {
         countryCode = countryCode,
         ping = ping,
         score = score,
+        speedMbps = speedMbps,
         proto = "UDP",
     )
 
@@ -136,5 +138,45 @@ class TartarusFreeGateTest {
         assertEquals("", TartarusFreeGate.countryFlagEmoji(""))
         assertEquals("", TartarusFreeGate.countryFlagEmoji("SWE"))
         assertEquals("", TartarusFreeGate.countryFlagEmoji("S1"))
+    }
+
+    @Test
+    fun autoCandidatesRankBySpeedNotPingAndJapanPublicTopForJapan() {
+        val servers = listOf(
+            // Fastest speed overall, best ping too — but not Japan public.
+            freeServer("kr-1", "vpn111", "Korea", "KR", ping = 10, speedMbps = 900.0),
+            // Japan volunteer, faster than the public relay.
+            freeServer("jp-vol", "vpn222", "Japan", "JP", ping = 20, speedMbps = 800.0),
+            // Japan public-vpn relay: priority tier, speed inside tier.
+            freeServer("jp-pub-slow", "public-vpn-10", "Japan", "JP", ping = 300, speedMbps = 100.0),
+            freeServer("jp-pub-fast", "public-vpn-20", "Japan", "JP", ping = 400, speedMbps = 200.0),
+        )
+        // Auto country: pure fastest-by-speed across locations.
+        val auto = TartarusFreeGate.autoCandidates(servers, null)
+        assertEquals(
+            listOf("kr-1", "jp-vol", "jp-pub-fast", "jp-pub-slow"),
+            auto.map { it.id },
+        )
+        // A picked country stays inside that country.
+        val japan = TartarusFreeGate.autoCandidates(servers, "JP")
+        assertEquals(listOf("jp-pub-fast", "jp-pub-slow", "jp-vol"), japan.map { it.id })
+        val korea = TartarusFreeGate.autoCandidates(servers, "KR")
+        assertEquals(listOf("kr-1"), korea.map { it.id })
+    }
+
+    @Test
+    fun autoExcludesDeadMinusOneAndCountsExactAvailable() {
+        val servers = listOf(
+            freeServer("jp-1", "public-vpn-1", "Japan", "JP", speedMbps = 100.0),
+            freeServer("jp-2", "public-vpn-2", "Japan", "JP", speedMbps = 200.0),
+            freeServer("jp-2", "public-vpn-2-dup", "Japan", "JP", speedMbps = 200.0),
+            freeServer("kr-1", "vpn333", "Korea", "KR", speedMbps = 300.0),
+        )
+        val devicePing = mapOf("jp-2" to -1L, "kr-1" to 50L)
+        val candidates = TartarusFreeGate.autoCandidates(servers, null, devicePing)
+        assertEquals(listOf("jp-1", "kr-1"), candidates.map { it.id })
+        val countries = TartarusFreeGate.autoCountries(servers, devicePing)
+        assertEquals(1, countries.first { it.countryCode == "JP" }.count)
+        assertEquals(1, countries.first { it.countryCode == "KR" }.count)
     }
 }

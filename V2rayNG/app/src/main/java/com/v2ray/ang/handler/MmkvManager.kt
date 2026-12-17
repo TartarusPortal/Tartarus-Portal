@@ -59,6 +59,8 @@ object MmkvManager {
     private const val KEY_TARTARUS_LICENSE_CODE = "TARTARUS_LICENSE_CODE"
     private const val KEY_TARTARUS_LICENSE_STATUS = "TARTARUS_LICENSE_STATUS"
     private const val KEY_TARTARUS_DEVICE_ID = "TARTARUS_DEVICE_ID"
+    private const val KEY_TARTARUS_SERVER_CATEGORIES = "TARTARUS_SERVER_CATEGORIES"
+    private const val KEY_TARTARUS_STARRED_SERVERS = "TARTARUS_STARRED_SERVERS"
 
     private val recoveryHandler = object : MMKVHandler {
         override fun onMMKVCRCCheckFail(mmapID: String) =
@@ -294,6 +296,24 @@ object MmkvManager {
     /** Tartarus Portal: reads the stored device id, or null. */
     fun decodeTartarusDeviceId(): String? {
         return mainStorage.decodeString(KEY_TARTARUS_DEVICE_ID)
+    }
+
+    /** Caches panel server name -> category/source for Servers grouping. */
+    fun encodeTartarusServerCategories(json: String): Boolean {
+        return mainStorage.encode(KEY_TARTARUS_SERVER_CATEGORIES, json)
+    }
+
+    fun decodeTartarusServerCategories(): String? {
+        return mainStorage.decodeString(KEY_TARTARUS_SERVER_CATEGORIES)
+    }
+
+    /** Caches starred (Matin's own clean dedicated) server names. */
+    fun encodeTartarusStarredServers(json: String): Boolean {
+        return mainStorage.encode(KEY_TARTARUS_STARRED_SERVERS, json)
+    }
+
+    fun decodeTartarusStarredServers(): String? {
+        return mainStorage.decodeString(KEY_TARTARUS_STARRED_SERVERS)
     }
 
     /**
