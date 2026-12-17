@@ -881,8 +881,8 @@
     <string name="action_clear">清除</string>
     <string name="connection_connected_tv">已连接</string>
     <string name="tartarus_tab_foxy">Foxy</string>
-    <string name="tartarus_foxy_title">Foxy — Firefox VPN (test)</string>
-    <string name="tartarus_foxy_hint">Sign in with your own Firefox account. Mozilla gives every account 50 GB of free VPN traffic per month.</string>
+    <string name="tartarus_foxy_title">Foxy</string>
+    <string name="tartarus_foxy_hint">Firefox VPN · Your own account</string>
     <string name="tartarus_foxy_email">Firefox account email</string>
     <string name="tartarus_foxy_password">Password</string>
     <string name="tartarus_foxy_sign_in">Sign in</string>
@@ -898,11 +898,12 @@
     <string name="tartarus_foxy_location_fastest">Fastest</string>
     <string name="tartarus_foxy_locations_loading">Loading locations…</string>
     <string name="tartarus_foxy_location_search">Search location</string>
-    <string name="tartarus_foxy_quota">Usage</string>
+    <string name="tartarus_foxy_quota">Monthly quota</string>
     <string name="tartarus_foxy_quota_used">%1$s / %2$s GB used</string>
     <string name="tartarus_foxy_quota_remaining">%1$s GB remaining</string>
     <string name="tartarus_foxy_failed">Foxy failed</string>
     <string name="tartarus_foxy_not_installed">Foxy core is not in this build</string>
+    <string name="tartarus_foxy_account">Firefox account</string>
     <string name="tartarus_foxy_credit">Foxy core: arman-vpn-client by armanlife (GPL-3.0). Unofficial client; not made or endorsed by Mozilla.</string>
     <string name="tartarus_masque_title">Aether</string>
     <string name="tartarus_masque_hint">Free MASQUE tunnel · No account needed</string>

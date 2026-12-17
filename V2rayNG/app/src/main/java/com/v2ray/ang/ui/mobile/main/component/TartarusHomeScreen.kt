@@ -9,11 +9,17 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -66,6 +73,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -101,6 +110,7 @@ import com.v2ray.ang.handler.TartarusDiagnostics
 import com.v2ray.ang.handler.TartarusFreeGate
 import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
 import com.v2ray.ang.handler.TartarusFoxy
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.TartarusMasque
 import com.v2ray.ang.handler.TartarusSoftEther
 import com.v2ray.ang.handler.SettingsManager
@@ -587,14 +597,58 @@ private fun TartarusBidiText(
 @Composable
 private fun TartarusPanelBanners(appConfig: TartarusPanelSync.TartarusAppConfig) {
     val context = LocalContext.current
-    if (appConfig.announcement.isNotBlank()) {
+    // Announcement shows mandatorily once after each update (keyed by
+    // app version + announcement content); tap or swipe/slide up
+    // dismisses it with a slide-up animation and it stays dismissed
+    // until a new announcement or a new app version arrives.
+    val announcementKey = BuildConfig.VERSION_NAME + "|" +
+        appConfig.announcement.hashCode().toString()
+    var announcementDismissed by remember(announcementKey) {
+        mutableStateOf(
+            MmkvManager.decodeSettingsString(
+                "pref_tartarus_announcement_dismissed"
+            ) == announcementKey
+        )
+    }
+    var announcementDragY by remember(announcementKey) { mutableStateOf(0f) }
+    AnimatedVisibility(
+        visible = appConfig.announcement.isNotBlank() && !announcementDismissed,
+        enter = slideInVertically { -it } + expandVertically(),
+        exit = slideOutVertically { -it } + shrinkVertically()
+    ) {
         TartarusBidiText(
             text = appConfig.announcement,
             color = TartarusInk,
             fontSize = 13.sp,
             modifier = Modifier
                 .fillMaxWidth()
+                .offset { IntOffset(0, announcementDragY.toInt()) }
                 .background(TartarusSelectedBg)
+                .pointerInput(announcementKey) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (announcementDragY < -40f) {
+                                MmkvManager.encodeSettings(
+                                    "pref_tartarus_announcement_dismissed",
+                                    announcementKey
+                                )
+                                announcementDismissed = true
+                            }
+                            announcementDragY = 0f
+                        },
+                        onDragCancel = { announcementDragY = 0f }
+                    ) { _, dragAmount ->
+                        announcementDragY =
+                            (announcementDragY + dragAmount).coerceAtMost(0f)
+                    }
+                }
+                .clickable {
+                    MmkvManager.encodeSettings(
+                        "pref_tartarus_announcement_dismissed",
+                        announcementKey
+                    )
+                    announcementDismissed = true
+                }
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         )
     }
@@ -1885,7 +1939,7 @@ private fun TartarusFoxyTab(
         Text(
             text = stringResource(R.string.tartarus_foxy_title),
             color = TartarusAccent,
-            fontSize = 20.sp,
+            fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
@@ -1922,17 +1976,67 @@ private fun TartarusFoxyTab(
         }
         when (val state = foxyState) {
             is TartarusFoxy.FoxyState.Ready -> {
-                Text(
-                    text = state.email,
-                    color = TartarusAccent,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(TartarusCardBg)
+                        .border(1.dp, TartarusDivider, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFF7139))
+                    ) {
+                        Text(
+                            text = "F",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.tartarus_foxy_account),
+                            color = TartarusAccent,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = state.email,
+                            color = TartarusMuted,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "✓",
+                        color = TartarusGreen,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 FoxyQuotaCard(state)
                 FoxyLocationPicker()
-                TartarusConnectBox(stringResource(R.string.tartarus_foxy_connect)) {
-                    onAction(MainAction.ToggleFoxy)
-                }
+                Text(
+                    text = stringResource(R.string.tartarus_connect),
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(TartarusNavy)
+                        .clickable { onAction(MainAction.ToggleFoxy) }
+                        .padding(vertical = 16.dp)
+                )
                 TextButton(onClick = { TartarusFoxy.signOut() }) {
                     Text(stringResource(R.string.tartarus_foxy_sign_out))
                 }
@@ -2098,7 +2202,7 @@ private fun FoxyQuotaCard(state: TartarusFoxy.FoxyState.Ready) {
                     .height(8.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(
-                        if (fraction >= 0.9f) TartarusAlert else TartarusAccent
+                        if (fraction >= 0.9f) TartarusAlert else TartarusGreen
                     )
             )
         }
@@ -2199,23 +2303,33 @@ private fun FoxyLocationPicker() {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
                             .background(
-                                if (isSelected) TartarusNavy else Color.Transparent
+                                if (isSelected) TartarusSelectedBg else TartarusCardBg
+                            )
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) {
+                                    Color(0xFFE8B33D)
+                                } else {
+                                    TartarusDivider
+                                },
+                                shape = RoundedCornerShape(14.dp)
                             )
                             .clickable { TartarusFoxy.setLocation(loc.code) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = TartarusFreeGate.countryFlagEmoji(loc.code),
-                            fontSize = 16.sp
+                            fontSize = 24.sp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = loc.name,
-                            color = if (isSelected) Color.White else TartarusInk,
-                            fontSize = 14.sp,
+                            color = TartarusInk,
+                            fontSize = 15.sp,
                             fontWeight = if (isSelected) {
                                 FontWeight.Bold
                             } else {
@@ -2228,7 +2342,7 @@ private fun FoxyLocationPicker() {
                         if (loc.pingMs > 0) {
                             Text(
                                 text = "${loc.pingMs} ms",
-                                color = if (isSelected) Color.White else TartarusMuted,
+                                color = TartarusMuted,
                                 fontSize = 12.sp
                             )
                         }
@@ -2236,7 +2350,7 @@ private fun FoxyLocationPicker() {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "✓",
-                                color = Color.White,
+                                color = Color(0xFFC77414),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
