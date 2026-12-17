@@ -9,6 +9,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,7 +66,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -1600,12 +1605,12 @@ private fun TartarusConnectBox(label: String, onClick: () -> Unit) {
 }
 
 /**
- * Masque tab (TEST build, foxy-test branch): Aether gool — a WireGuard
- * WARP identity registered inside a MASQUE tunnel, exiting through a
- * NAT64 abroad (NL/GB/FI/US) since Aether 2.5.0, so the location is
- * foreign instead of Iran. Country chips pick the NAT64; Auto leaves
- * the choice to the core. Connect goes through
- * MainAction.ToggleMasque (stock AETHER profile, see [TartarusMasque]).
+ * Aether tab (design B "Centered Minimal", picked by Matin
+ * 2026-12-17): only this page body changed — header, announcement
+ * and bottom nav stay as they are. Aether gool exits through a
+ * NAT64 abroad (NL/GB/FI/US); flag tiles pick the exit, Auto leaves
+ * the choice to the core. The status ring and the big button both
+ * toggle through MainAction.ToggleMasque (see [TartarusMasque]).
  */
 @Composable
 private fun TartarusMasqueTab(
@@ -1617,6 +1622,19 @@ private fun TartarusMasqueTab(
     onTransportChange: (String) -> Unit
 ) {
     var showDiagnostics by remember { mutableStateOf(false) }
+    val gold = Color(0xFFE8B33D)
+    val transportLabel = when (transport) {
+        TartarusMasque.Transport.H3.name -> "H3"
+        TartarusMasque.Transport.H2.name -> "H2"
+        else -> stringResource(R.string.tartarus_masque_auto)
+    }
+    val countryName = when (country) {
+        "NL" -> stringResource(R.string.tartarus_masque_country_nl)
+        "GB" -> stringResource(R.string.tartarus_masque_country_gb)
+        "FI" -> stringResource(R.string.tartarus_masque_country_fi)
+        "US" -> stringResource(R.string.tartarus_masque_country_us)
+        else -> stringResource(R.string.tartarus_masque_auto)
+    }
 
     Column(
         modifier = Modifier
@@ -1629,7 +1647,7 @@ private fun TartarusMasqueTab(
         Text(
             text = stringResource(R.string.tartarus_masque_title),
             color = TartarusAccent,
-            fontSize = 20.sp,
+            fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
@@ -1639,60 +1657,150 @@ private fun TartarusMasqueTab(
             fontSize = 14.sp,
             textAlign = TextAlign.Center
         )
-        TartarusFramedCard {
-        Text(
-            text = stringResource(R.string.tartarus_masque_country),
-            color = TartarusAccent,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TartarusMasque.COUNTRIES.forEach { choice ->
-                val selected = country == choice
-                Text(
-                    text = choice ?: stringResource(R.string.tartarus_masque_auto),
-                    color = if (selected) Color.White else TartarusAccent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) TartarusNavy else TartarusSectionBg)
-                        .clickable {
-                                onCountryChange(choice)
-                                if (masqueRunning && choice != country) {
-                                    onAction(
-                                        MainAction.ToggleMasque(
-                                            choice, transport, forceRestart = true
-                                        )
-                                    )
-                                }
-                            }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                )
-            }
+        Spacer(modifier = Modifier.height(10.dp))
+        // Status ring: green arc + power mark when connected, quiet
+        // grey ring when not. Tapping it toggles, like the button.
+        val ringColor = if (masqueRunning) TartarusGreen else TartarusDivider
+        val powerColor = TartarusAccent
+        Canvas(
+            modifier = Modifier
+                .size(150.dp)
+                .clip(CircleShape)
+                .clickable { onAction(MainAction.ToggleMasque(country, transport)) }
+        ) {
+            val stroke = 10.dp.toPx()
+            val inset = stroke / 2
+            drawArc(
+                color = ringColor,
+                startAngle = -55f,
+                sweepAngle = 290f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - stroke, size.height - stroke),
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            // Power mark: vertical bar + open arc under it.
+            drawLine(
+                color = powerColor,
+                start = Offset(size.width / 2, size.height * 0.30f),
+                end = Offset(size.width / 2, size.height * 0.52f),
+                strokeWidth = 9.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawArc(
+                color = powerColor,
+                startAngle = -35f,
+                sweepAngle = 250f,
+                useCenter = false,
+                topLeft = Offset(size.width * 0.32f, size.height * 0.34f),
+                size = Size(size.width * 0.36f, size.height * 0.36f),
+                style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
+            )
         }
         Text(
-            text = stringResource(R.string.tartarus_masque_transport),
+            text = stringResource(
+                if (masqueRunning) R.string.tartarus_masque_connected
+                else R.string.tartarus_masque_disconnected
+            ),
             color = TartarusAccent,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TartarusMasque.Transport.entries.forEach { choice ->
-                val selected = transport == choice.name
-                Text(
-                    text = when (choice) {
-                        TartarusMasque.Transport.AUTO -> stringResource(R.string.tartarus_masque_auto)
-                        TartarusMasque.Transport.H3 -> "H3"
-                        TartarusMasque.Transport.H2 -> "H2"
-                    },
-                    color = if (selected) Color.White else TartarusAccent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
+        Text(
+            text = "$countryName · $transportLabel",
+            color = TartarusMuted,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.tartarus_masque_country),
+            color = TartarusMuted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            TartarusMasque.COUNTRIES.forEach { choice ->
+                val selected = country == choice
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) TartarusNavy else TartarusSectionBg)
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(TartarusCardBg)
+                        .border(
+                            width = if (selected) 2.dp else 1.dp,
+                            color = if (selected) gold else TartarusDivider,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable {
+                            onCountryChange(choice)
+                            if (masqueRunning && choice != country) {
+                                onAction(
+                                    MainAction.ToggleMasque(
+                                        choice, transport, forceRestart = true
+                                    )
+                                )
+                            }
+                        }
+                        .padding(vertical = 10.dp)
+                ) {
+                    Text(
+                        text = if (choice == null) "🌍"
+                        else TartarusFreeGate.countryFlagEmoji(choice),
+                        fontSize = 24.sp
+                    )
+                    Text(
+                        text = choice ?: stringResource(R.string.tartarus_masque_auto),
+                        color = if (selected) TartarusAccent else TartarusMuted,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = stringResource(R.string.tartarus_masque_transport),
+                color = TartarusMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(TartarusSectionBg)
+                    .padding(4.dp)
+            ) {
+                TartarusMasque.Transport.entries.forEach { choice ->
+                    val selected = transport == choice.name
+                    Text(
+                        text = when (choice) {
+                            TartarusMasque.Transport.AUTO ->
+                                stringResource(R.string.tartarus_masque_auto)
+                            TartarusMasque.Transport.H3 -> "H3"
+                            TartarusMasque.Transport.H2 -> "H2"
+                        },
+                        color = if (selected) Color.White else TartarusMuted,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (selected) TartarusNavy else Color.Transparent)
+                            .clickable {
                                 onTransportChange(choice.name)
                                 if (masqueRunning && choice.name != transport) {
                                     onAction(
@@ -1702,14 +1810,28 @@ private fun TartarusMasqueTab(
                                     )
                                 }
                             }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                )
+                            .padding(vertical = 8.dp)
+                    )
+                }
             }
         }
-        }
-        TartarusConnectBox(stringResource(R.string.tartarus_masque_connect)) {
-            onAction(MainAction.ToggleMasque(country, transport))
-        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = stringResource(
+                if (masqueRunning) R.string.tartarus_disconnect
+                else R.string.tartarus_connect
+            ),
+            color = Color.White,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(TartarusNavy)
+                .clickable { onAction(MainAction.ToggleMasque(country, transport)) }
+                .padding(vertical = 16.dp)
+        )
         TextButton(onClick = { showDiagnostics = true }) {
             Text(stringResource(R.string.tartarus_masque_diagnostics))
         }
@@ -1719,7 +1841,6 @@ private fun TartarusMasqueTab(
                 onClose = { showDiagnostics = false }
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.tartarus_masque_credit),
             color = TartarusMuted,
