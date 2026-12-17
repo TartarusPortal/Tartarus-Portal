@@ -95,9 +95,23 @@ object TartarusMasque {
             Transport.AUTO -> listOf(Transport.H3, Transport.H2)
             else -> listOf(preferred)
         }
-        val plan = sniOrder(operator).flatMap { sni ->
+        var plan = sniOrder(operator).flatMap { sni ->
             transports.map { Attempt(sni, it) }
         }.take(maxAttempts)
+        // Paterniha (2026-12-17), fallback only — defaults unchanged
+        // (WG over MASQUE, H3 with STUN opener first): on MCI the
+        // H2 + www.chess.com attempt must survive the cap, since H2
+        // with that SNI is the known-good MCI fallback. Endpoint
+        // IPs/ports he listed (162.159.198.2, 162.159.199.1, IPv6
+        // 2606:4700:103::1/::2, ports 8095/1701/4500/4443/8443/
+        // 500/443) are the core scanner's domain; pinning an outer
+        // peer here could break gool/NAT64, so they are not pinned.
+        if (operator == Operator.MCI && preferred == Transport.AUTO) {
+            val chessH2 = Attempt("www.chess.com", Transport.H2)
+            if (chessH2 !in plan && plan.isNotEmpty()) {
+                plan = plan.dropLast(1) + chessH2
+            }
+        }
         return if (lastGood != null && lastGood in plan) {
             listOf(lastGood) + plan.filter { it != lastGood }
         } else plan

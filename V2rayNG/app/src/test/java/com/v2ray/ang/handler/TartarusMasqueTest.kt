@@ -177,4 +177,16 @@ class TartarusMasqueTest {
         assertNull(TartarusMasque.decodeAttempt("H3|evil.example"))
         assertNull(TartarusMasque.decodeAttempt("AUTO|grok.com"))
     }
+
+    @Test
+    fun attemptPlan_mciAutoKeepsChessH2Fallback_defaultsUnchanged() {
+        val plan = TartarusMasque.attemptPlan(
+            TartarusMasque.Operator.MCI, TartarusMasque.Transport.AUTO
+        )
+        // Default first attempt unchanged: H3 (STUN opener) first.
+        assertEquals(TartarusMasque.Transport.H3, plan.first().transport)
+        assertTrue(
+            TartarusMasque.Attempt("www.chess.com", TartarusMasque.Transport.H2) in plan
+        )
+    }
 }
