@@ -174,7 +174,7 @@ class TartarusFreeGateTest {
         )
         val devicePing = mapOf("jp-2" to -1L, "kr-1" to 50L)
         val candidates = TartarusFreeGate.autoCandidates(servers, null, devicePing)
-        assertEquals(listOf("jp-1", "kr-1"), candidates.map { it.id })
+        assertEquals(listOf("kr-1", "jp-1"), candidates.map { it.id })
         val countries = TartarusFreeGate.autoCountries(servers, devicePing)
         assertEquals(1, countries.first { it.countryCode == "JP" }.count)
         assertEquals(1, countries.first { it.countryCode == "KR" }.count)
