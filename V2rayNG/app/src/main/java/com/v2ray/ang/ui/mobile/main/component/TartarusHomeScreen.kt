@@ -892,6 +892,7 @@ private fun TartarusServersTab(
     onActivateLicense: (String) -> Unit,
     onRemoveLicense: () -> Unit
 ) {
+    var showLicense by rememberSaveable { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -906,6 +907,38 @@ private fun TartarusServersTab(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
+            // Small Royal Hellfire license button (Matin, 2026-12-18):
+            // servers stay visible; tap opens activation sheet/dialog.
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF2A1450))
+                    .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(50))
+                    .clickable { showLicense = true }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Canvas(modifier = Modifier.size(16.dp)) {
+                    val w = size.width; val h = size.height
+                    // Portal shield: gold shield outline + orange portal ring.
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.5f, h*0.05f), Offset(w*0.9f, h*0.2f), strokeWidth = 2f)
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.9f, h*0.2f), Offset(w*0.9f, h*0.55f), strokeWidth = 2f)
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.9f, h*0.55f), Offset(w*0.5f, h*0.95f), strokeWidth = 2f)
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.5f, h*0.95f), Offset(w*0.1f, h*0.55f), strokeWidth = 2f)
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.1f, h*0.55f), Offset(w*0.1f, h*0.2f), strokeWidth = 2f)
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.1f, h*0.2f), Offset(w*0.5f, h*0.05f), strokeWidth = 2f)
+                    drawCircle(Color(0xFFFF6B35), radius = w*0.22f, center = center, style = Stroke(width = 2.5f))
+                    drawCircle(Color(0xFFEF4444), radius = w*0.08f, center = center)
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.tartarus_license_button),
+                    color = Color(0xFFFFE9C7),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
             Text(
                 text = stringResource(R.string.tartarus_test),
                 color = TartarusAccent,
@@ -940,14 +973,16 @@ private fun TartarusServersTab(
             )
         }
 
-        // License card: without a valid code the panel serves only its
-        // free-tier premium servers; entering a code unlocks the rest.
-        TartarusLicenseCard(
-            licenseStatus = licenseStatus,
-            supportUrl = supportUrl,
-            onActivateLicense = onActivateLicense,
-            onRemoveLicense = onRemoveLicense
-        )
+        if (showLicense) {
+            Dialog(onDismissRequest = { showLicense = false }) {
+                TartarusLicenseCard(
+                    licenseStatus = licenseStatus,
+                    supportUrl = supportUrl,
+                    onActivateLicense = onActivateLicense,
+                    onRemoveLicense = onRemoveLicense
+                )
+            }
+        }
 
         if (rows.isEmpty()) {
             Box(

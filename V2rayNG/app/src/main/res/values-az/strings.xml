@@ -936,4 +936,5 @@
     <string name="tartarus_chain_pick_server">Pick a server in the Servers tab first</string>
     <string name="tartarus_chain_no_server">FreeGate server has no address</string>
     <string name="tartarus_chain_transport_failed">Chain transport did not connect</string>
+    <string name="tartarus_license_button">License</string>
 </resources>
