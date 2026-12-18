@@ -135,6 +135,14 @@ object TartarusPanelSync {
         /** Newest released version; the update banner shows when this
          * is newer than the running app. Empty hides it. */
         val latest_version: String = "",
+        /** In-app update mode from the panel: off / optional / forced.
+         * Empty (old panel/cache) means optional, the old banner. */
+        val update_mode: String = "",
+        /** Changelog text shown in the in-app update sheet. */
+        val update_changelog: String = "",
+        /** Direct APK link downloaded inside the app; empty falls
+         * back to opening [update_url] in the browser. */
+        val update_apk_url: String = "",
         /**
          * Tab visibility. Nullable on purpose: Gson bypasses Kotlin
          * defaults for fields missing in an old cached JSON, so a
@@ -149,6 +157,14 @@ object TartarusPanelSync {
 
         /** Masque tab visible unless the panel explicitly hid it. */
         val showMasque: Boolean get() = show_masque != false
+
+        /** Normalized update mode: off, optional or forced. */
+        val updateMode: String
+            get() = when (update_mode?.trim()?.lowercase()) {
+                "off" -> "off"
+                "forced" -> "forced"
+                else -> "optional"
+            }
     }
 
     /**
@@ -431,6 +447,9 @@ object TartarusPanelSync {
             announcement = config.announcement ?: "",
             update_url = config.update_url ?: "",
             latest_version = config.latest_version ?: "",
+            update_mode = config.update_mode ?: "",
+            update_changelog = config.update_changelog ?: "",
+            update_apk_url = config.update_apk_url ?: "",
         )
     }
 

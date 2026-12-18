@@ -49,7 +49,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -68,6 +71,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -112,6 +116,7 @@ import com.v2ray.ang.handler.TartarusFreeGate
 import com.v2ray.ang.handler.TartarusFreeGateAuto
 import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
 import com.v2ray.ang.handler.TartarusFoxy
+import com.v2ray.ang.handler.TartarusInAppUpdate
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.TartarusMasque
 import com.v2ray.ang.handler.TartarusSoftEther
@@ -125,6 +130,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // Tartarus Portal (Design 3, the mockup Matin picked): a deep navy header
@@ -671,9 +677,27 @@ private fun TartarusPanelBanners(appConfig: TartarusPanelSync.TartarusAppConfig)
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         )
     }
-    if (appConfig.update_url.isNotBlank() &&
-        TartarusPanelSync.isNewerVersion(appConfig.latest_version, BuildConfig.VERSION_NAME)
+    // In-app update (panel-controlled mode: off / optional / forced).
+    // Optional shows the sheet once per new version (Later dismisses,
+    // the banner below reopens it); forced cannot be dismissed.
+    val updateForced = TartarusInAppUpdate.isForced(appConfig)
+    val updateAvailable = TartarusInAppUpdate.shouldShow(
+        appConfig,
+        BuildConfig.VERSION_NAME
+    ) && (appConfig.update_apk_url.isNotBlank() ||
+        appConfig.update_url.isNotBlank())
+    var showUpdateSheet by remember(
+        appConfig.latest_version,
+        appConfig.updateMode
     ) {
+        mutableStateOf(
+            updateAvailable && (updateForced ||
+                MmkvManager.decodeSettingsString(
+                    "pref_tartarus_update_dismissed"
+                ) != appConfig.latest_version)
+        )
+    }
+    if (updateAvailable) {
         Text(
             text = stringResource(
                 R.string.tartarus_update_available,
@@ -685,15 +709,257 @@ private fun TartarusPanelBanners(appConfig: TartarusPanelSync.TartarusAppConfig)
             modifier = Modifier
                 .fillMaxWidth()
                 .background(TartarusOrange)
-                .clickable {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(appConfig.update_url))
-                        )
-                    }
-                }
+                .clickable { showUpdateSheet = true }
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         )
+    }
+    if (updateAvailable && showUpdateSheet) {
+        TartarusUpdateSheet(
+            appConfig = appConfig,
+            forced = updateForced,
+            onDismiss = {
+                MmkvManager.encodeSettings(
+                    "pref_tartarus_update_dismissed",
+                    appConfig.latest_version
+                )
+                showUpdateSheet = false
+            }
+        )
+    }
+}
+
+/**
+ * In-app update sheet: version + changelog from the panel, download
+ * with progress inside the app, then the Android installer. Forced
+ * mode (panel) removes Later and blocks dismissal. Without a direct
+ * APK link it falls back to opening the panel update_url.
+ */
+@Composable
+private fun TartarusUpdateSheet(
+    appConfig: TartarusPanelSync.TartarusAppConfig,
+    forced: Boolean,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember(appConfig.latest_version) {
+        mutableStateOf<TartarusInAppUpdate.State>(
+            TartarusInAppUpdate.State.Available
+        )
+    }
+    var downloadedApk by remember(appConfig.latest_version) {
+        mutableStateOf<java.io.File?>(null)
+    }
+    Dialog(
+        onDismissRequest = { if (!forced) onDismiss() },
+        properties = DialogProperties(
+            dismissOnBackPress = !forced,
+            dismissOnClickOutside = !forced,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(TartarusSurface)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        if (forced) {
+                            R.string.tartarus_update_forced_title
+                        } else {
+                            R.string.tartarus_update_title
+                        },
+                        appConfig.latest_version
+                    ),
+                    color = TartarusInk,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(
+                        R.string.tartarus_update_current,
+                        BuildConfig.VERSION_NAME
+                    ),
+                    color = TartarusMuted,
+                    fontSize = 13.sp
+                )
+                if (appConfig.update_changelog.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    TartarusBidiText(
+                        text = appConfig.update_changelog,
+                        color = TartarusInk,
+                        fontSize = 14.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .verticalScroll(rememberScrollState())
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                when (val current = state) {
+                    is TartarusInAppUpdate.State.Downloading -> {
+                        if (current.percent >= 0) {
+                            LinearProgressIndicator(
+                                progress = { current.percent / 100f },
+                                color = TartarusOrange,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.tartarus_update_downloading,
+                                    current.percent
+                                ),
+                                color = TartarusMuted,
+                                fontSize = 13.sp
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                color = TartarusOrange,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(onClick = {
+                            TartarusInAppUpdate.cancelDownload()
+                            state = TartarusInAppUpdate.State.Available
+                        }) {
+                            Text(
+                                text = stringResource(
+                                    R.string.tartarus_update_cancel
+                                ),
+                                color = TartarusMuted
+                            )
+                        }
+                    }
+                    TartarusInAppUpdate.State.ReadyToInstall -> {
+                        Text(
+                            text = stringResource(
+                                R.string.tartarus_update_ready
+                            ),
+                            color = TartarusInk,
+                            fontSize = 14.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                val apk = downloadedApk
+                                if (apk != null) {
+                                    if (TartarusInAppUpdate.canInstall(context)) {
+                                        TartarusInAppUpdate.installApk(context, apk)
+                                    } else {
+                                        TartarusInAppUpdate
+                                            .openInstallPermissionSettings(context)
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TartarusNavy
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.tartarus_update_install
+                                ),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    else -> {
+                        if (current == TartarusInAppUpdate.State.Failed) {
+                            Text(
+                                text = stringResource(
+                                    R.string.tartarus_update_failed
+                                ),
+                                color = TartarusAlert,
+                                fontSize = 14.sp
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        Button(
+                            onClick = {
+                                if (appConfig.update_apk_url.isBlank()) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse(appConfig.update_url)
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    state = TartarusInAppUpdate.State
+                                        .Downloading(0)
+                                    scope.launch {
+                                        val apk = TartarusInAppUpdate
+                                            .downloadApk(
+                                                context,
+                                                appConfig.update_apk_url
+                                            ) { percent ->
+                                                state = TartarusInAppUpdate
+                                                    .State.Downloading(percent)
+                                            }
+                                        if (apk != null) {
+                                            downloadedApk = apk
+                                            state = TartarusInAppUpdate.State
+                                                .ReadyToInstall
+                                        } else if (
+                                            state is TartarusInAppUpdate.State
+                                                .Downloading
+                                        ) {
+                                            state = TartarusInAppUpdate.State
+                                                .Failed
+                                        }
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TartarusNavy
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (current ==
+                                        TartarusInAppUpdate.State.Failed
+                                    ) {
+                                        R.string.tartarus_update_retry
+                                    } else {
+                                        R.string.tartarus_update_download
+                                    }
+                                ),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (!forced) {
+                            TextButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.tartarus_update_later
+                                    ),
+                                    color = TartarusMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

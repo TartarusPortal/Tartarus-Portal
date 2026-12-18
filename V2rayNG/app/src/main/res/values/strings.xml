@@ -53,6 +53,17 @@
     <string name="tartarus_support">Support</string>
     <string name="tartarus_online_users">%1$d online</string>
     <string name="tartarus_update_available">Update %1$s is available — tap to download</string>
+    <string name="tartarus_update_title">Update %1$s is available</string>
+    <string name="tartarus_update_forced_title">Update required — %1$s</string>
+    <string name="tartarus_update_current">You are on %1$s</string>
+    <string name="tartarus_update_download">Download update</string>
+    <string name="tartarus_update_later">Later</string>
+    <string name="tartarus_update_downloading">Downloading… %1$d%%</string>
+    <string name="tartarus_update_ready">Download complete. It installs over this version — your license and settings stay.</string>
+    <string name="tartarus_update_install">Install</string>
+    <string name="tartarus_update_failed">Download failed. Check your connection and try again.</string>
+    <string name="tartarus_update_retry">Try again</string>
+    <string name="tartarus_update_cancel">Cancel</string>
     <string name="tartarus_license_active">Premium is active</string>
     <string name="tartarus_license_active_named">Premium is active • %1$s</string>
     <string name="tartarus_license_expires">Expires %1$s</string>
