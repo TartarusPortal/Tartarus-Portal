@@ -1163,13 +1163,13 @@ private fun TartarusServersTab(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.tartarus_tab_servers),
                 color = TartarusInk,
-                fontSize = 14.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
@@ -1181,10 +1181,10 @@ private fun TartarusServersTab(
                     .background(Color(0xFF2A1450))
                     .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(50))
                     .clickable { showLicense = true }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Canvas(modifier = Modifier.size(16.dp)) {
+                Canvas(modifier = Modifier.size(13.dp)) {
                     val w = size.width; val h = size.height
                     // Portal shield: gold shield outline + orange portal ring.
                     drawLine(Color(0xFFFBBF24), Offset(w*0.5f, h*0.05f), Offset(w*0.9f, h*0.2f), strokeWidth = 2f)
@@ -1196,37 +1196,37 @@ private fun TartarusServersTab(
                     drawCircle(Color(0xFFFF6B35), radius = w*0.22f, center = center, style = Stroke(width = 2.5f))
                     drawCircle(Color(0xFFEF4444), radius = w*0.08f, center = center)
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = stringResource(R.string.tartarus_license_button),
                     color = Color(0xFFFFE9C7),
-                    fontSize = 12.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(11.dp))
             Text(
                 text = stringResource(R.string.tartarus_test),
                 color = TartarusAccent,
-                fontSize = 13.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .clickable(onClick = onTest)
-                    .padding(end = 16.dp)
+                    .padding(end = 13.dp)
             )
             if (panelSyncState == PanelSyncState.Refreshing) {
                 Text(
                     text = stringResource(R.string.tartarus_panel_refreshing),
                     color = TartarusMuted,
-                    fontSize = 12.sp
+                    fontSize = 10.sp
                 )
             } else {
                 Text(
                     text = stringResource(R.string.tartarus_refresh),
                     color = TartarusAccent,
-                    fontSize = 12.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable(onClick = onRefresh).padding(top = 4.dp, bottom = 4.dp)
+                    modifier = Modifier.clickable(onClick = onRefresh).padding(top = 3.dp, bottom = 3.dp)
                 )
             }
         }
@@ -1234,8 +1234,8 @@ private fun TartarusServersTab(
             Text(
                 text = stringResource(R.string.tartarus_panel_refresh_failed),
                 color = TartarusAlert,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)
+                fontSize = 10.sp,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
             )
         }
 
@@ -1260,7 +1260,7 @@ private fun TartarusServersTab(
                 Text(
                     text = stringResource(R.string.tartarus_no_servers),
                     color = TartarusMuted,
-                    fontSize = 15.sp
+                    fontSize = 12.sp
                 )
             }
         } else {
@@ -1280,9 +1280,9 @@ private fun TartarusServersTab(
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(
-                    start = 12.dp, end = 12.dp, top = 4.dp, bottom = 88.dp
+                    start = 10.dp, end = 10.dp, top = 3.dp, bottom = 70.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
                 grouped.forEachIndexed { index, (category, groupRows) ->
                     val band = bandColors[index % bandColors.size]
@@ -1293,21 +1293,21 @@ private fun TartarusServersTab(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(5.dp).height(22.dp)
-                                    .clip(RoundedCornerShape(3.dp))
+                                    .width(4.dp).height(18.dp)
+                                    .clip(RoundedCornerShape(2.dp))
                                     .background(band)
                             )
                             TartarusBidiText(
                                 text = category,
                                 color = TartarusInk,
-                                fontSize = 16.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f).padding(start = 8.dp)
+                                modifier = Modifier.weight(1f).padding(start = 6.dp)
                             )
                             Text(
                                 text = groupRows.size.toString(),
                                 color = band,
-                                fontSize = 14.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -1315,7 +1315,7 @@ private fun TartarusServersTab(
                     items(groupRows.chunked(2), key = { chunk -> chunk.first().guid }) { chunk ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             chunk.forEach { row ->
                                 Box(modifier = Modifier.weight(1f)) {
@@ -3279,7 +3279,7 @@ internal fun tartarusSplitFlagName(remarks: String): Pair<String, String> {
 }
 
 
-/** Design E server card: flag + full name (wraps, never ellipsized) + ping. */
+/** Design E server card at 80% scale (Matin, 2026-12-19): flag + full name (wraps, never ellipsized) + ping. */
 @Composable
 private fun TartarusServerCardE(
     row: ServerRowUiModel,
@@ -3294,27 +3294,27 @@ private fun TartarusServerCardE(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 58.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(if (isSelected) TartarusSelectedBg else TartarusCardBg)
             .border(
                 width = if (isSelected) 2.dp else 1.dp,
                 color = if (isSelected) gold else TartarusDivider,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(10.dp)
             )
             .clickable { onSelect(row.guid) }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = flag.ifEmpty { "🌍" }, fontSize = 20.sp, maxLines = 1)
-        Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+        Text(text = flag.ifEmpty { "🌍" }, fontSize = 16.sp, maxLines = 1)
+        Column(modifier = Modifier.weight(1f).padding(start = 6.dp)) {
             if (isStarred) {
-                Text(text = "⭐", fontSize = 13.sp, maxLines = 1)
+                Text(text = "⭐", fontSize = 10.sp, maxLines = 1)
             }
             TartarusBidiText(
                 text = name,
                 color = TartarusInk,
-                fontSize = 13.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 3,
                 overflow = TextOverflow.Visible
@@ -3327,10 +3327,10 @@ private fun TartarusServerCardE(
                     isSelected -> gold
                     else -> TartarusMuted
                 },
-                fontSize = 11.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                modifier = Modifier.padding(top = 2.dp)
+                modifier = Modifier.padding(top = 1.dp)
             )
         }
     }
