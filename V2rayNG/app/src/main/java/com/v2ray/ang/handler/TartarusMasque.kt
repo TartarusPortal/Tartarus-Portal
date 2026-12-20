@@ -5,6 +5,9 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.AetherProtocol
 import com.v2ray.ang.enums.AetherTransport
 import com.v2ray.ang.enums.EConfigType
+import java.io.InputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 
 /**
  * Tartarus Portal TEST build (foxy-test branch): Masque tab = Aether
@@ -34,6 +37,158 @@ object TartarusMasque {
 
     const val PROFILE_GUID = "tartarus-masque-gool"
     const val MASQUE_SNI = "chatgpt.com"
+
+    /**
+     * TartarusPortal 2026-12-15 filtering update: one fixed SNI is no
+     * longer enough (SniMirage/Aether down for many, H2/H3 with other
+     * SNIs still pass). The tab now walks this list sequentially,
+     * H3 (STUN opener) first, then H2, then the next SNI, and only
+     * calls an attempt good when real traffic (small upload +
+     * response) crosses the tunnel. Obscure entries are subdomains
+     * of the same services, verified on Cloudflare ranges.
+     */
+    val SNI_LIST: List<String> = listOf(
+        "chatgpt.com", "grok.com", "www.chess.com",
+        "ab.chatgpt.com", "assets.grok.com", "images.chesscomfiles.com"
+    )
+
+    enum class Operator { MCI, IRANCELL, UNKNOWN }
+
+    /** Operator from TelephonyManager name/code (MCI 43211, Irancell 43235). */
+    internal fun operatorOf(name: String?, code: String?): Operator {
+        val n = name?.lowercase().orEmpty()
+        return when {
+            code == "43211" || "mci" in n || "hamrah" in n || "همراه" in n -> Operator.MCI
+            code == "43235" || "irancell" in n || "ایرانسل" in n -> Operator.IRANCELL
+            else -> Operator.UNKNOWN
+        }
+    }
+
+    /** SNI order per operator: MCI grok/chess first, Irancell chatgpt first. */
+    internal fun sniOrder(operator: Operator): List<String> = when (operator) {
+        Operator.MCI -> listOf(
+            "grok.com", "www.chess.com", "assets.grok.com",
+            "images.chesscomfiles.com", "chatgpt.com", "ab.chatgpt.com"
+        )
+        Operator.IRANCELL -> listOf(
+            "chatgpt.com", "ab.chatgpt.com", "grok.com",
+            "www.chess.com", "assets.grok.com", "images.chesscomfiles.com"
+        )
+        Operator.UNKNOWN -> SNI_LIST
+    }
+
+    data class Attempt(val sni: String, val transport: Transport)
+
+    /**
+     * Sequential fallback plan, capped so a dead network cannot loop
+     * forever. AUTO walks H3 then H2 per SNI; an explicit H2/H3
+     * choice is respected across SNIs. [lastGood] (remembered for
+     * this operator) goes first when it is in the plan.
+     */
+    internal fun attemptPlan(
+        operator: Operator,
+        preferred: Transport,
+        lastGood: Attempt? = null,
+        maxAttempts: Int = 8
+    ): List<Attempt> {
+        val transports = when (preferred) {
+            Transport.AUTO -> listOf(Transport.H3, Transport.H2)
+            else -> listOf(preferred)
+        }
+        var plan = sniOrder(operator).flatMap { sni ->
+            transports.map { Attempt(sni, it) }
+        }.take(maxAttempts)
+        // Paterniha (2026-12-17), fallback only — defaults unchanged
+        // (WG over MASQUE, H3 with STUN opener first): on MCI the
+        // H2 + www.chess.com attempt must survive the cap, since H2
+        // with that SNI is the known-good MCI fallback. Endpoint
+        // IPs/ports he listed (162.159.198.2, 162.159.199.1, IPv6
+        // 2606:4700:103::1/::2, ports 8095/1701/4500/4443/8443/
+        // 500/443) are the core scanner's domain; pinning an outer
+        // peer here could break gool/NAT64, so they are not pinned.
+        if (operator == Operator.MCI && preferred == Transport.AUTO) {
+            val chessH2 = Attempt("www.chess.com", Transport.H2)
+            if (chessH2 !in plan && plan.isNotEmpty()) {
+                plan = plan.dropLast(1) + chessH2
+            }
+        }
+        return if (lastGood != null && lastGood in plan) {
+            listOf(lastGood) + plan.filter { it != lastGood }
+        } else plan
+    }
+
+    internal fun encodeAttempt(attempt: Attempt): String =
+        "${attempt.transport.name}|${attempt.sni}"
+
+    internal fun decodeAttempt(text: String?): Attempt? {
+        val parts = text?.split("|") ?: return null
+        if (parts.size != 2 || parts[1] !in SNI_LIST) return null
+        val transport = Transport.entries.firstOrNull { it.name == parts[0] } ?: return null
+        if (transport == Transport.AUTO) return null
+        return Attempt(parts[1], transport)
+    }
+
+    data class ProbeResult(val ok: Boolean, val stage: String)
+
+    /**
+     * Success gate: real traffic through the local SOCKS5 (Xray ->
+     * Aether), not just a listening core. Sends a small HTTP POST
+     * (upload) to cp.cloudflare.com and requires an HTTP response.
+     * Blocking; call off the main thread.
+     */
+    fun probeTraffic(socksPort: Int, timeoutMs: Int = 6_000): ProbeResult {
+        return try {
+            Socket().use { socket ->
+                socket.soTimeout = timeoutMs
+                socket.connect(InetSocketAddress("127.0.0.1", socksPort), timeoutMs)
+                val out = socket.getOutputStream()
+                val input = socket.getInputStream()
+                out.write(byteArrayOf(5, 1, 0)); out.flush()
+                val hello = readExactly(input, 2)
+                if (hello[0].toInt() != 5 || hello[1].toInt() != 0) {
+                    return ProbeResult(false, "socks-auth")
+                }
+                val host = "cp.cloudflare.com".toByteArray(Charsets.US_ASCII)
+                out.write(
+                    byteArrayOf(5, 1, 0, 3, host.size.toByte()) + host +
+                        byteArrayOf(0, 80)
+                ); out.flush()
+                val head = readExactly(input, 4)
+                if (head[1].toInt() != 0) return ProbeResult(false, "socks-connect")
+                val addrLen = when (head[3].toInt()) {
+                    1 -> 4; 4 -> 16
+                    3 -> readExactly(input, 1)[0].toInt() and 0xFF
+                    else -> return ProbeResult(false, "socks-addr")
+                }
+                readExactly(input, addrLen + 2)
+                val body = ByteArray(16_384) { 'x'.code.toByte() }
+                out.write(
+                    ("POST /generate_204 HTTP/1.1\r\nHost: cp.cloudflare.com\r\n" +
+                        "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n")
+                        .toByteArray(Charsets.US_ASCII)
+                )
+                out.write(body); out.flush()
+                val response = ByteArray(64)
+                val read = input.read(response)
+                if (read > 0 && String(response, 0, read, Charsets.US_ASCII).startsWith("HTTP/")) {
+                    ProbeResult(true, "traffic-ok")
+                } else ProbeResult(false, "no-response")
+            }
+        } catch (e: Exception) {
+            ProbeResult(false, "error:${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun readExactly(input: InputStream, count: Int): ByteArray {
+        val buffer = ByteArray(count)
+        var offset = 0
+        while (offset < count) {
+            val read = input.read(buffer, offset, count - offset)
+            if (read < 0) throw IllegalStateException("eof")
+            offset += read
+        }
+        return buffer
+    }
 
     /** NAT64 exit choices shown in the tab; null entry = core's choice. */
     val COUNTRIES: List<String?> = listOf(null, "NL", "GB", "FI", "US")
@@ -69,7 +224,11 @@ object TartarusMasque {
      * Creates/refreshes the synthetic gool profile for [country]
      * (null = Auto) and selects it. Returns its GUID.
      */
-    fun ensureProfile(country: String?, transport: String? = null): String {
+    fun ensureProfile(
+        country: String?,
+        transport: String? = null,
+        sni: String = MASQUE_SNI
+    ): String {
         val nat64 = nat64Of(country)
         val carrier = aetherTransportOf(transport)
         val profile = ProfileItem.create(EConfigType.AETHER).apply {
@@ -77,7 +236,7 @@ object TartarusMasque {
             subscriptionId = AppConfig.DEFAULT_SUBSCRIPTION_ID
             aetherProtocol = AetherProtocol.WG_OVER_MASQUE.type
             aetherTransport = carrier.type
-            aetherMasqueSni = MASQUE_SNI
+            aetherMasqueSni = sni.takeIf { it in SNI_LIST } ?: MASQUE_SNI
             // Fragmentation shapes the h2 ClientHello only; h3 ignores it.
             aetherFragment = carrier == AetherTransport.HTTP2
             aetherNat64 = nat64

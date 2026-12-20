@@ -141,4 +141,52 @@ class TartarusMasqueTest {
             TartarusMasque.toggleDecision(true, false, false)
         )
     }
+
+    @Test
+    fun operatorOf_mciIrancellUnknown() {
+        assertEquals(TartarusMasque.Operator.MCI, TartarusMasque.operatorOf("MCI", "43211"))
+        assertEquals(TartarusMasque.Operator.MCI, TartarusMasque.operatorOf("Hamrah Aval", null))
+        assertEquals(TartarusMasque.Operator.IRANCELL, TartarusMasque.operatorOf("Irancell", "43235"))
+        assertEquals(TartarusMasque.Operator.UNKNOWN, TartarusMasque.operatorOf("WiFi", null))
+    }
+
+    @Test
+    fun attemptPlan_operatorOrderAndH3BeforeH2() {
+        val mci = TartarusMasque.attemptPlan(
+            TartarusMasque.Operator.MCI, TartarusMasque.Transport.AUTO
+        )
+        assertEquals(TartarusMasque.Attempt("grok.com", TartarusMasque.Transport.H3), mci[0])
+        assertEquals(TartarusMasque.Attempt("grok.com", TartarusMasque.Transport.H2), mci[1])
+        assertEquals("www.chess.com", mci[2].sni)
+        assertTrue(mci.size <= 8)
+        val irancell = TartarusMasque.attemptPlan(
+            TartarusMasque.Operator.IRANCELL, TartarusMasque.Transport.AUTO
+        )
+        assertEquals("chatgpt.com", irancell[0].sni)
+    }
+
+    @Test
+    fun attemptPlan_explicitTransportAndLastGoodFirst() {
+        val lastGood = TartarusMasque.Attempt("www.chess.com", TartarusMasque.Transport.H2)
+        val plan = TartarusMasque.attemptPlan(
+            TartarusMasque.Operator.MCI, TartarusMasque.Transport.H2, lastGood
+        )
+        assertEquals(lastGood, plan[0])
+        assertTrue(plan.all { it.transport == TartarusMasque.Transport.H2 })
+        assertEquals(lastGood, TartarusMasque.decodeAttempt(TartarusMasque.encodeAttempt(lastGood)))
+        assertNull(TartarusMasque.decodeAttempt("H3|evil.example"))
+        assertNull(TartarusMasque.decodeAttempt("AUTO|grok.com"))
+    }
+
+    @Test
+    fun attemptPlan_mciAutoKeepsChessH2Fallback_defaultsUnchanged() {
+        val plan = TartarusMasque.attemptPlan(
+            TartarusMasque.Operator.MCI, TartarusMasque.Transport.AUTO
+        )
+        // Default first attempt unchanged: H3 (STUN opener) first.
+        assertEquals(TartarusMasque.Transport.H3, plan.first().transport)
+        assertTrue(
+            TartarusMasque.Attempt("www.chess.com", TartarusMasque.Transport.H2) in plan
+        )
+    }
 }

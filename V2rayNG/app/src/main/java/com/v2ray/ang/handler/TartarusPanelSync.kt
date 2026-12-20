@@ -105,6 +105,9 @@ object TartarusPanelSync {
         val countryCode: String,
         val ping: Int?,
         val score: Int?,
+        /** VPN Gate reported line speed (Mbps); Auto Connection ranks
+         * by this, never by ping. Null in older cached lists. */
+        val speedMbps: Double? = null,
         val proto: String?,
         /**
          * The server's .ovpn config, base64 (the panel's `ovpn_base64`).
@@ -132,6 +135,14 @@ object TartarusPanelSync {
         /** Newest released version; the update banner shows when this
          * is newer than the running app. Empty hides it. */
         val latest_version: String = "",
+        /** In-app update mode from the panel: off / optional / forced.
+         * Empty (old panel/cache) means optional, the old banner. */
+        val update_mode: String = "",
+        /** Changelog text shown in the in-app update sheet. */
+        val update_changelog: String = "",
+        /** Direct APK link downloaded inside the app; empty falls
+         * back to opening [update_url] in the browser. */
+        val update_apk_url: String = "",
         /**
          * Tab visibility. Nullable on purpose: Gson bypasses Kotlin
          * defaults for fields missing in an old cached JSON, so a
@@ -146,6 +157,14 @@ object TartarusPanelSync {
 
         /** Masque tab visible unless the panel explicitly hid it. */
         val showMasque: Boolean get() = show_masque != false
+
+        /** Normalized update mode: off, optional or forced. */
+        val updateMode: String
+            get() = when (update_mode?.trim()?.lowercase()) {
+                "off" -> "off"
+                "forced" -> "forced"
+                else -> "optional"
+            }
     }
 
     /**
@@ -157,6 +176,9 @@ object TartarusPanelSync {
         val valid: Boolean = false,
         val label: String? = null,
         val expiresAt: Long? = null,
+        /** Panel rejection reason: device_mismatch = the code is bound
+         * to another device (one-device lock, 2026-12-17). */
+        val reason: String? = null,
     )
 
     /**
@@ -169,12 +191,18 @@ object TartarusPanelSync {
         val license: LicenseStatus = LicenseStatus(),
         val onlineUsers: Int = 0,
         val appConfig: TartarusAppConfig = TartarusAppConfig(),
+        /** Panel server name -> subscription/category, for Servers E grouping. */
+        val serverCategories: Map<String, String> = emptyMap(),
+        /** Starred server names: Matin's own clean dedicated servers. */
+        val starredServers: Set<String> = emptySet(),
     )
 
     private val _status = MutableStateFlow(
         PanelStatus(
             license = cachedLicenseStatus(),
             appConfig = cachedAppConfig(),
+            serverCategories = cachedServerCategories(),
+            starredServers = cachedStarredServers(),
         )
     )
     val status: StateFlow<PanelStatus> = _status.asStateFlow()
@@ -232,11 +260,18 @@ object TartarusPanelSync {
         }
     }
 
-    /** The lite config URL, with the stored license code when one exists.
+    /** The lite config URL, with the stored license code and this
+     * device's anonymous id when a code exists — the panel binds the
+     * code to the first device that presents it and rejects others.
      * Internal for unit tests. */
-    internal fun panelConfigUrl(licenseCode: String?): String {
+    internal fun panelConfigUrl(licenseCode: String?, device: String? = null): String {
         val code = licenseCode?.trim()?.takeIf { it.isNotEmpty() } ?: return PANEL_CONFIG_URL
-        return "$PANEL_CONFIG_URL?license=${encode(code)}"
+        val dev = device?.trim()?.takeIf { it.isNotEmpty() }
+        return if (dev == null) {
+            "$PANEL_CONFIG_URL?license=${encode(code)}"
+        } else {
+            "$PANEL_CONFIG_URL?license=${encode(code)}&device=${encode(dev)}"
+        }
     }
 
     /**
@@ -249,7 +284,7 @@ object TartarusPanelSync {
     fun refreshFromPanel(): PanelSyncResult? {
         return try {
             val body = HttpUtil.getUrlContent(
-                UrlContentRequest(url = panelConfigUrl(storedLicenseCode()), timeout = 15000),
+                UrlContentRequest(url = panelConfigUrl(storedLicenseCode(), deviceId()), timeout = 15000),
             ) ?: return null
             val config = JsonUtil.fromJsonSafe(body, PanelConfig::class.java) ?: return null
 
@@ -280,6 +315,10 @@ object TartarusPanelSync {
             // Per-server panel options (FinalMask / ECH / dialMode) land on the
             // imported profiles; see applyPremiumOptions for the matching.
             applyPremiumOptions(config.premium.orEmpty())
+            val serverCategories = premiumCategories(config.premium.orEmpty())
+            MmkvManager.encodeTartarusServerCategories(JsonUtil.toJson(serverCategories))
+            val starredServers = premiumStarred(config.premium.orEmpty())
+            MmkvManager.encodeTartarusStarredServers(JsonUtil.toJson(starredServers))
 
             // Free: cache the raw list on device so the FreeGate tab works
             // offline; SoftEther connects to each entry's host.
@@ -302,6 +341,8 @@ object TartarusPanelSync {
                 onlineUsers = config.online_users,
                 appConfig = config.app_config?.let { normalizeAppConfig(it) }
                     ?: _status.value.appConfig,
+                serverCategories = serverCategories,
+                starredServers = starredServers,
             )
 
             PanelSyncResult(premiumImported = imported, freeCount = freeList.size)
@@ -309,6 +350,59 @@ object TartarusPanelSync {
             LogUtil.e(AppConfig.TAG, "TartarusPanelSync: panel refresh failed", e)
             null
         }
+    }
+
+    /** Extracts name -> category/source from premium entries, panel order kept. */
+    internal fun premiumCategories(entries: List<JsonObject>): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        for (entry in entries) {
+            val name = entry.getString("name")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val category = entry.getString("category")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: entry.getString("source")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "Tartarus Portal"
+            out[name] = category
+        }
+        return out
+    }
+
+    /** Names of starred premium entries (own clean dedicated servers). */
+    internal fun premiumStarred(entries: List<JsonObject>): Set<String> {
+        val out = LinkedHashSet<String>()
+        for (entry in entries) {
+            val name = entry.getString("name")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val starred = try {
+                entry.get("starred")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+            } catch (e: Exception) { false }
+            if (starred) out.add(name)
+        }
+        return out
+    }
+
+    fun cachedStarredServers(): Set<String> {
+        val json = MmkvManager.decodeTartarusStarredServers() ?: return emptySet()
+        return parseStarredServers(json)
+    }
+
+    internal fun parseStarredServers(json: String): Set<String> {
+        val parsed = JsonUtil.fromJsonSafe(json, List::class.java) ?: return emptySet()
+        return parsed.mapNotNull { it?.toString()?.trim()?.takeIf { n -> n.isNotEmpty() } }
+            .toCollection(LinkedHashSet())
+    }
+
+    fun cachedServerCategories(): Map<String, String> {
+        val json = MmkvManager.decodeTartarusServerCategories() ?: return emptyMap()
+        return parseServerCategories(json)
+    }
+
+    internal fun parseServerCategories(json: String): Map<String, String> {
+        val parsed = JsonUtil.fromJsonSafe(json, Map::class.java) ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for ((k, v) in parsed) {
+            val name = k?.toString()?.trim().orEmpty()
+            val category = v?.toString()?.trim().orEmpty()
+            if (name.isNotEmpty() && category.isNotEmpty()) out[name] = category
+        }
+        return out
     }
 
     /** The free servers cached on device (from the last successful fetch). */
@@ -353,6 +447,9 @@ object TartarusPanelSync {
             announcement = config.announcement ?: "",
             update_url = config.update_url ?: "",
             latest_version = config.latest_version ?: "",
+            update_mode = config.update_mode ?: "",
+            update_changelog = config.update_changelog ?: "",
+            update_apk_url = config.update_apk_url ?: "",
         )
     }
 
@@ -500,6 +597,41 @@ object TartarusPanelSync {
         }
     }
 
+    const val PANEL_LICENSE_REMOVE_URL = "https://tartarus.cv/api/license/remove"
+
+    /** Remove-license request body. Pure; internal for unit tests. */
+    internal fun licenseRemoveBody(device: String, license: String): String {
+        return JsonObject().apply {
+            addProperty("device", device)
+            addProperty("license", license)
+        }.toString()
+    }
+
+    /**
+     * Frees the one-device lock for the stored code on the panel, so it
+     * can activate again (same or another device). Blocking network —
+     * call off the main thread. False when the panel could not be
+     * reached or refused; the caller still clears the local code and
+     * the panel reset remains the fallback. Never throws.
+     */
+    fun removeLicenseOnPanel(): Boolean {
+        val code = storedLicenseCode() ?: return true
+        return try {
+            val request = Request.Builder()
+                .url(PANEL_LICENSE_REMOVE_URL)
+                .post(licenseRemoveBody(deviceId(), code).toRequestBody("application/json".toMediaType()))
+                .build()
+            val client = OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .build()
+            client.newCall(request).execute().use { it.isSuccessful }
+        } catch (e: Exception) {
+            LogUtil.d("TartarusPanelSync", "license remove failed: ${e.message}")
+            false
+        }
+    }
+
     /**
      * Fetches one free server's .ovpn (base64) on demand — lite entries
      * do not carry it. Blocking network — call off the main thread.
@@ -550,6 +682,9 @@ object TartarusPanelSync {
                 countryCode = obj.getString("country_code") ?: "",
                 ping = obj.getInt("ping"),
                 score = obj.getInt("score"),
+                speedMbps = runCatching {
+                    obj.get("speed_mbps")?.takeIf { it.isJsonPrimitive }?.asDouble
+                }.getOrNull()?.takeIf { it > 0 },
                 proto = obj.getString("ovpn_proto"),
                 ovpnBase64 = obj.getString("ovpn_base64"),
             )

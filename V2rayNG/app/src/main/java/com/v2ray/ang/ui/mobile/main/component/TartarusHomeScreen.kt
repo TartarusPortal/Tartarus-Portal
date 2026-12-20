@@ -9,10 +9,17 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -41,7 +49,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -60,12 +71,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +91,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,8 +113,11 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.handler.TartarusChain
 import com.v2ray.ang.handler.TartarusDiagnostics
 import com.v2ray.ang.handler.TartarusFreeGate
+import com.v2ray.ang.handler.TartarusFreeGateAuto
 import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
 import com.v2ray.ang.handler.TartarusFoxy
+import com.v2ray.ang.handler.TartarusInAppUpdate
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.TartarusMasque
 import com.v2ray.ang.handler.TartarusSoftEther
 import com.v2ray.ang.handler.SettingsManager
@@ -108,6 +130,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // Tartarus Portal (Design 3, the mockup Matin picked): a deep navy header
@@ -229,7 +252,10 @@ fun TartarusHomeScreen(
     val softEtherState by mainViewModel.softEtherState.collectAsStateWithLifecycle()
     val selectedFreeServerId by mainViewModel.selectedFreeServerId.collectAsStateWithLifecycle()
     val displayText = mainViewModel.formatStatus(uiState.status)
-    var selectedTab by rememberSaveable { mutableIntStateOf(TAB_SERVERS) }
+    // 2026-12-17 (Matin): free engines first — Aether/Masque is the
+    // landing tab, Servers/Premium sits after Foxy so free users are
+    // pushed to Aether/FreeGate/Foxy before the paid servers.
+    var selectedTab by rememberSaveable { mutableIntStateOf(TAB_MASQUE) }
     // Masque country/transport live here, not in the tab, so the
     // round FAB connects with the same choice as the tab button
     // (2026-12-13: FAB sent Auto, exit always NL).
@@ -237,16 +263,26 @@ fun TartarusHomeScreen(
     var masqueTransport by rememberSaveable {
         mutableStateOf(TartarusMasque.Transport.AUTO.name)
     }
+    // FreeGate inner tabs: Auto Connection (fastest-by-speed) /
+    // Manual Connection (the exact previous list). Lifted here so
+    // the round FAB acts on the visible inner tab, like Masque.
+    var freeGateAutoMode by rememberSaveable { mutableStateOf(true) }
+    var freeGateAutoCountry by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Panel tab visibility: when the panel hides the tab the user is
-    // on, fall back to Servers (always visible).
+    // on, fall back along the free-first order (Masque, then FreeGate,
+    // then Servers which is always visible).
     val showFreeGateTab = panelStatus.appConfig.showFreeGate
     val showMasqueTab = panelStatus.appConfig.showMasque
     LaunchedEffect(showFreeGateTab, showMasqueTab) {
         if ((selectedTab == TAB_FREEGATE && !showFreeGateTab) ||
             (selectedTab == TAB_MASQUE && !showMasqueTab)
         ) {
-            selectedTab = TAB_SERVERS
+            selectedTab = when {
+                showMasqueTab -> TAB_MASQUE
+                showFreeGateTab -> TAB_FREEGATE
+                else -> TAB_SERVERS
+            }
         }
     }
 
@@ -323,6 +359,13 @@ fun TartarusHomeScreen(
                     panelSyncState = panelSyncState,
                     devicePing = freeServerDevicePing,
                     softEtherState = softEtherState,
+                    autoMode = freeGateAutoMode,
+                    autoCountry = freeGateAutoCountry,
+                    onAutoModeChange = { freeGateAutoMode = it },
+                    onAutoCountryChange = { freeGateAutoCountry = it },
+                    onAutoConnect = {
+                        onAction(MainAction.ToggleFreeGateAuto(freeGateAutoCountry))
+                    },
                     onSelect = { id -> mainViewModel.selectFreeServer(id) },
                     onRefresh = { mainViewModel.refreshPanelServers() },
                     onTest = { mainViewModel.testAllFreeServers() }
@@ -357,6 +400,9 @@ fun TartarusHomeScreen(
                     selectedGuid = uiState.selectedGuid,
                     panelSyncState = panelSyncState,
                     licenseStatus = panelStatus.license,
+                    serverCategories = panelStatus.serverCategories,
+                    starredServers = panelStatus.starredServers,
+                    supportUrl = panelStatus.appConfig.support_url.ifBlank { panelStatus.appConfig.telegram_channel },
                     onAction = onAction,
                     onTest = {
                         mainViewModel.testAllRealPing(
@@ -406,6 +452,8 @@ fun TartarusHomeScreen(
                         when {
                             isSoftEtherActive -> onAction(MainAction.ToggleFreeGate)
                             uiState.isRunning -> onAction(MainAction.ToggleService)
+                            selectedTab == TAB_FREEGATE && freeGateAutoMode ->
+                                onAction(MainAction.ToggleFreeGateAuto(freeGateAutoCountry))
                             selectedTab == TAB_FREEGATE -> onAction(MainAction.ToggleFreeGate)
                             selectedTab == TAB_MASQUE -> onAction(MainAction.ToggleMasque(masqueCountry, masqueTransport))
                             selectedTab == TAB_FOXY -> onAction(MainAction.ToggleFoxy)
@@ -416,8 +464,8 @@ fun TartarusHomeScreen(
             }
         }
 
-        // Android bottom navigation: Servers / FreeGate / Masque /
-        // Custom / Settings. Switching to Servers/Custom also points
+        // Android bottom navigation: Masque (Aether) / FreeGate / Foxy /
+        // Servers / Custom / Settings. Switching to Servers/Custom also points
         // the selected group at that tab's servers (the Test action
         // tests the selected group's servers).
         TartarusBottomNav(
@@ -574,20 +622,82 @@ private fun TartarusBidiText(
 @Composable
 private fun TartarusPanelBanners(appConfig: TartarusPanelSync.TartarusAppConfig) {
     val context = LocalContext.current
-    if (appConfig.announcement.isNotBlank()) {
+    // Announcement shows mandatorily once after each update (keyed by
+    // app version + announcement content); tap or swipe/slide up
+    // dismisses it with a slide-up animation and it stays dismissed
+    // until a new announcement or a new app version arrives.
+    val announcementKey = BuildConfig.VERSION_NAME + "|" +
+        appConfig.announcement.hashCode().toString()
+    var announcementDismissed by remember(announcementKey) {
+        mutableStateOf(
+            MmkvManager.decodeSettingsString(
+                "pref_tartarus_announcement_dismissed"
+            ) == announcementKey
+        )
+    }
+    var announcementDragY by remember(announcementKey) { mutableStateOf(0f) }
+    AnimatedVisibility(
+        visible = appConfig.announcement.isNotBlank() && !announcementDismissed,
+        enter = slideInVertically { -it } + expandVertically(),
+        exit = slideOutVertically { -it } + shrinkVertically()
+    ) {
         TartarusBidiText(
             text = appConfig.announcement,
             color = TartarusInk,
             fontSize = 13.sp,
             modifier = Modifier
                 .fillMaxWidth()
+                .offset { IntOffset(0, announcementDragY.toInt()) }
                 .background(TartarusSelectedBg)
+                .pointerInput(announcementKey) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (announcementDragY < -40f) {
+                                MmkvManager.encodeSettings(
+                                    "pref_tartarus_announcement_dismissed",
+                                    announcementKey
+                                )
+                                announcementDismissed = true
+                            }
+                            announcementDragY = 0f
+                        },
+                        onDragCancel = { announcementDragY = 0f }
+                    ) { _, dragAmount ->
+                        announcementDragY =
+                            (announcementDragY + dragAmount).coerceAtMost(0f)
+                    }
+                }
+                .clickable {
+                    MmkvManager.encodeSettings(
+                        "pref_tartarus_announcement_dismissed",
+                        announcementKey
+                    )
+                    announcementDismissed = true
+                }
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         )
     }
-    if (appConfig.update_url.isNotBlank() &&
-        TartarusPanelSync.isNewerVersion(appConfig.latest_version, BuildConfig.VERSION_NAME)
+    // In-app update (panel-controlled mode: off / optional / forced).
+    // Optional shows the sheet once per new version (Later dismisses,
+    // the banner below reopens it); forced cannot be dismissed.
+    val updateForced = TartarusInAppUpdate.isForced(appConfig)
+    val updateAvailable = TartarusInAppUpdate.shouldShow(
+        appConfig,
+        BuildConfig.VERSION_NAME
+    ) && (appConfig.update_apk_url.isNotBlank() ||
+        appConfig.update_url.isNotBlank())
+    var showUpdateSheet by remember(
+        appConfig.latest_version,
+        appConfig.updateMode
     ) {
+        mutableStateOf(
+            updateAvailable && (updateForced ||
+                MmkvManager.decodeSettingsString(
+                    "pref_tartarus_update_dismissed"
+                ) != appConfig.latest_version)
+        )
+    }
+    if (updateAvailable) {
         Text(
             text = stringResource(
                 R.string.tartarus_update_available,
@@ -599,15 +709,257 @@ private fun TartarusPanelBanners(appConfig: TartarusPanelSync.TartarusAppConfig)
             modifier = Modifier
                 .fillMaxWidth()
                 .background(TartarusOrange)
-                .clickable {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(appConfig.update_url))
-                        )
-                    }
-                }
+                .clickable { showUpdateSheet = true }
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         )
+    }
+    if (updateAvailable && showUpdateSheet) {
+        TartarusUpdateSheet(
+            appConfig = appConfig,
+            forced = updateForced,
+            onDismiss = {
+                MmkvManager.encodeSettings(
+                    "pref_tartarus_update_dismissed",
+                    appConfig.latest_version
+                )
+                showUpdateSheet = false
+            }
+        )
+    }
+}
+
+/**
+ * In-app update sheet: version + changelog from the panel, download
+ * with progress inside the app, then the Android installer. Forced
+ * mode (panel) removes Later and blocks dismissal. Without a direct
+ * APK link it falls back to opening the panel update_url.
+ */
+@Composable
+private fun TartarusUpdateSheet(
+    appConfig: TartarusPanelSync.TartarusAppConfig,
+    forced: Boolean,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember(appConfig.latest_version) {
+        mutableStateOf<TartarusInAppUpdate.State>(
+            TartarusInAppUpdate.State.Available
+        )
+    }
+    var downloadedApk by remember(appConfig.latest_version) {
+        mutableStateOf<java.io.File?>(null)
+    }
+    Dialog(
+        onDismissRequest = { if (!forced) onDismiss() },
+        properties = DialogProperties(
+            dismissOnBackPress = !forced,
+            dismissOnClickOutside = !forced,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(TartarusSurface)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        if (forced) {
+                            R.string.tartarus_update_forced_title
+                        } else {
+                            R.string.tartarus_update_title
+                        },
+                        appConfig.latest_version
+                    ),
+                    color = TartarusInk,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(
+                        R.string.tartarus_update_current,
+                        BuildConfig.VERSION_NAME
+                    ),
+                    color = TartarusMuted,
+                    fontSize = 13.sp
+                )
+                if (appConfig.update_changelog.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    TartarusBidiText(
+                        text = appConfig.update_changelog,
+                        color = TartarusInk,
+                        fontSize = 14.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .verticalScroll(rememberScrollState())
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                when (val current = state) {
+                    is TartarusInAppUpdate.State.Downloading -> {
+                        if (current.percent >= 0) {
+                            LinearProgressIndicator(
+                                progress = { current.percent / 100f },
+                                color = TartarusOrange,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.tartarus_update_downloading,
+                                    current.percent
+                                ),
+                                color = TartarusMuted,
+                                fontSize = 13.sp
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                color = TartarusOrange,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(onClick = {
+                            TartarusInAppUpdate.cancelDownload()
+                            state = TartarusInAppUpdate.State.Available
+                        }) {
+                            Text(
+                                text = stringResource(
+                                    R.string.tartarus_update_cancel
+                                ),
+                                color = TartarusMuted
+                            )
+                        }
+                    }
+                    TartarusInAppUpdate.State.ReadyToInstall -> {
+                        Text(
+                            text = stringResource(
+                                R.string.tartarus_update_ready
+                            ),
+                            color = TartarusInk,
+                            fontSize = 14.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                val apk = downloadedApk
+                                if (apk != null) {
+                                    if (TartarusInAppUpdate.canInstall(context)) {
+                                        TartarusInAppUpdate.installApk(context, apk)
+                                    } else {
+                                        TartarusInAppUpdate
+                                            .openInstallPermissionSettings(context)
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TartarusNavy
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.tartarus_update_install
+                                ),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    else -> {
+                        if (current == TartarusInAppUpdate.State.Failed) {
+                            Text(
+                                text = stringResource(
+                                    R.string.tartarus_update_failed
+                                ),
+                                color = TartarusAlert,
+                                fontSize = 14.sp
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        Button(
+                            onClick = {
+                                if (appConfig.update_apk_url.isBlank()) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse(appConfig.update_url)
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    state = TartarusInAppUpdate.State
+                                        .Downloading(0)
+                                    scope.launch {
+                                        val apk = TartarusInAppUpdate
+                                            .downloadApk(
+                                                context,
+                                                appConfig.update_apk_url
+                                            ) { percent ->
+                                                state = TartarusInAppUpdate
+                                                    .State.Downloading(percent)
+                                            }
+                                        if (apk != null) {
+                                            downloadedApk = apk
+                                            state = TartarusInAppUpdate.State
+                                                .ReadyToInstall
+                                        } else if (
+                                            state is TartarusInAppUpdate.State
+                                                .Downloading
+                                        ) {
+                                            state = TartarusInAppUpdate.State
+                                                .Failed
+                                        }
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TartarusNavy
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (current ==
+                                        TartarusInAppUpdate.State.Failed
+                                    ) {
+                                        R.string.tartarus_update_retry
+                                    } else {
+                                        R.string.tartarus_update_download
+                                    }
+                                ),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (!forced) {
+                            TextButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.tartarus_update_later
+                                    ),
+                                    color = TartarusMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -702,22 +1054,6 @@ private fun TartarusBottomNav(
             .background(TartarusSurface),
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        TartarusNavItem(
-            tab = TAB_SERVERS,
-            labelRes = R.string.tartarus_tab_servers,
-            iconRes = R.drawable.ic_subscriptions_24dp,
-            selectedTab = selectedTab,
-            onSelect = onSelect
-        )
-        if (showFreeGateTab) {
-            TartarusNavItem(
-                tab = TAB_FREEGATE,
-                labelRes = R.string.tartarus_tab_freegate,
-                iconRes = R.drawable.ic_privacy_24dp,
-                selectedTab = selectedTab,
-                onSelect = onSelect
-            )
-        }
         if (showMasqueTab) {
             TartarusNavItem(
                 tab = TAB_MASQUE,
@@ -727,11 +1063,27 @@ private fun TartarusBottomNav(
                 onSelect = onSelect
             )
         }
+        if (showFreeGateTab) {
+            TartarusNavItem(
+                tab = TAB_FREEGATE,
+                labelRes = R.string.tartarus_tab_freegate,
+                iconRes = R.drawable.ic_privacy_24dp,
+                selectedTab = selectedTab,
+                onSelect = onSelect
+            )
+        }
         // TEST build: Foxy stays visible regardless of panel toggles.
         TartarusNavItem(
             tab = TAB_FOXY,
             labelRes = R.string.tartarus_tab_foxy,
             iconRes = R.drawable.ic_privacy_24dp,
+            selectedTab = selectedTab,
+            onSelect = onSelect
+        )
+        TartarusNavItem(
+            tab = TAB_SERVERS,
+            labelRes = R.string.tartarus_tab_servers,
+            iconRes = R.drawable.ic_subscriptions_24dp,
             selectedTab = selectedTab,
             onSelect = onSelect
         )
@@ -797,48 +1149,84 @@ private fun TartarusServersTab(
     selectedGuid: String?,
     panelSyncState: PanelSyncState,
     licenseStatus: TartarusPanelSync.LicenseStatus,
+    serverCategories: Map<String, String>,
+    starredServers: Set<String>,
+    supportUrl: String,
     onAction: (MainAction) -> Unit,
     onTest: () -> Unit,
     onRefresh: () -> Unit,
     onActivateLicense: (String) -> Unit,
     onRemoveLicense: () -> Unit
 ) {
+    var showLicense by rememberSaveable { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.tartarus_tab_servers),
                 color = TartarusInk,
-                fontSize = 14.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
+            // Small Royal Hellfire license button (Matin, 2026-12-18):
+            // servers stay visible; tap opens activation sheet/dialog.
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF2A1450))
+                    .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(50))
+                    .clickable { showLicense = true }
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Canvas(modifier = Modifier.size(13.dp)) {
+                    val w = size.width; val h = size.height
+                    // Portal shield: gold shield outline + orange portal ring.
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.5f, h*0.05f), Offset(w*0.9f, h*0.2f), strokeWidth = 2f)
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.9f, h*0.2f), Offset(w*0.9f, h*0.55f), strokeWidth = 2f)
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.9f, h*0.55f), Offset(w*0.5f, h*0.95f), strokeWidth = 2f)
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.5f, h*0.95f), Offset(w*0.1f, h*0.55f), strokeWidth = 2f)
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.1f, h*0.55f), Offset(w*0.1f, h*0.2f), strokeWidth = 2f)
+                    drawLine(Color(0xFFFBBF24), Offset(w*0.1f, h*0.2f), Offset(w*0.5f, h*0.05f), strokeWidth = 2f)
+                    drawCircle(Color(0xFFFF6B35), radius = w*0.22f, center = center, style = Stroke(width = 2.5f))
+                    drawCircle(Color(0xFFEF4444), radius = w*0.08f, center = center)
+                }
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = stringResource(R.string.tartarus_license_button),
+                    color = Color(0xFFFFE9C7),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.width(11.dp))
             Text(
                 text = stringResource(R.string.tartarus_test),
                 color = TartarusAccent,
-                fontSize = 13.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .clickable(onClick = onTest)
-                    .padding(end = 16.dp)
+                    .padding(end = 13.dp)
             )
             if (panelSyncState == PanelSyncState.Refreshing) {
                 Text(
                     text = stringResource(R.string.tartarus_panel_refreshing),
                     color = TartarusMuted,
-                    fontSize = 12.sp
+                    fontSize = 10.sp
                 )
             } else {
                 Text(
                     text = stringResource(R.string.tartarus_refresh),
                     color = TartarusAccent,
-                    fontSize = 12.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable(onClick = onRefresh).padding(top = 4.dp, bottom = 4.dp)
+                    modifier = Modifier.clickable(onClick = onRefresh).padding(top = 3.dp, bottom = 3.dp)
                 )
             }
         }
@@ -846,18 +1234,21 @@ private fun TartarusServersTab(
             Text(
                 text = stringResource(R.string.tartarus_panel_refresh_failed),
                 color = TartarusAlert,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)
+                fontSize = 10.sp,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
             )
         }
 
-        // License card: without a valid code the panel serves only its
-        // free-tier premium servers; entering a code unlocks the rest.
-        TartarusLicenseCard(
-            licenseStatus = licenseStatus,
-            onActivateLicense = onActivateLicense,
-            onRemoveLicense = onRemoveLicense
-        )
+        if (showLicense) {
+            Dialog(onDismissRequest = { showLicense = false }) {
+                TartarusLicenseCard(
+                    licenseStatus = licenseStatus,
+                    supportUrl = supportUrl,
+                    onActivateLicense = onActivateLicense,
+                    onRemoveLicense = onRemoveLicense
+                )
+            }
+        }
 
         if (rows.isEmpty()) {
             Box(
@@ -869,31 +1260,76 @@ private fun TartarusServersTab(
                 Text(
                     text = stringResource(R.string.tartarus_no_servers),
                     color = TartarusMuted,
-                    fontSize = 15.sp
+                    fontSize = 12.sp
                 )
             }
         } else {
-            // C2 design (Matin, 2026-12-15, test): mini square
-            // tiles in a 4-column grid instead of full-width rows.
-            // Premium servers stay private: name + ping only, no
-            // edit, no share. Revert this commit to get rows back.
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
+            // Design E (Matin, 2026-12-17): all servers visible in
+            // one scroll, grouped by subscription/category inside
+            // this page, color band per group, 2-column cards with
+            // full (untruncated) names. Premium privacy unchanged.
+            val categoryOrder = serverCategories.values.distinct()
+            val grouped = rows.groupBy { serverCategories[it.remarks] ?: "Tartarus Portal" }
+                .entries.sortedBy { (category, _) ->
+                    categoryOrder.indexOf(category).let { if (it < 0) Int.MAX_VALUE else it }
+                }
+            val bandColors = listOf(
+                Color(0xFF2563EB), Color(0xFF06AED5), Color(0xFFF59E0B),
+                Color(0xFFEF4444), Color(0xFF8B5CF6), Color(0xFF10B981)
+            )
+            LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                // The floating button covers the bottom-right corner;
-                // the padding lets the last tiles scroll above it.
                 contentPadding = PaddingValues(
-                    start = 12.dp, end = 12.dp, top = 4.dp, bottom = 88.dp
+                    start = 10.dp, end = 10.dp, top = 3.dp, bottom = 70.dp
                 ),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
-                gridItems(rows, key = { it.guid }) { row ->
-                    TartarusServerTile(
-                        row = row,
-                        isSelected = row.guid == selectedGuid,
-                        onSelect = { guid -> onAction(MainAction.SelectServer(guid)) }
-                    )
+                grouped.forEachIndexed { index, (category, groupRows) ->
+                    val band = bandColors[index % bandColors.size]
+                    item(key = "cat:$category") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp).height(18.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(band)
+                            )
+                            TartarusBidiText(
+                                text = category,
+                                color = TartarusInk,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f).padding(start = 6.dp)
+                            )
+                            Text(
+                                text = groupRows.size.toString(),
+                                color = band,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    items(groupRows.chunked(2), key = { chunk -> chunk.first().guid }) { chunk ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            chunk.forEach { row ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    TartarusServerCardE(
+                                        row = row,
+                                        isSelected = row.guid == selectedGuid,
+                                        isStarred = row.remarks in starredServers,
+                                        onSelect = { guid -> onAction(MainAction.SelectServer(guid)) }
+                                    )
+                                }
+                            }
+                            if (chunk.size == 1) Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }
@@ -909,10 +1345,12 @@ private fun TartarusServersTab(
 @Composable
 private fun TartarusLicenseCard(
     licenseStatus: TartarusPanelSync.LicenseStatus,
+    supportUrl: String,
     onActivateLicense: (String) -> Unit,
     onRemoveLicense: () -> Unit
 ) {
     var code by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -967,6 +1405,15 @@ private fun TartarusLicenseCard(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
             )
+            if (licenseStatus.reason == "device_mismatch") {
+                Text(
+                    text = stringResource(R.string.tartarus_license_device_mismatch),
+                    color = TartarusAlert,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextField(
                     value = code,
@@ -1000,6 +1447,304 @@ private fun TartarusLicenseCard(
                 )
             }
         }
+        if (supportUrl.isNotBlank()) {
+            Text(
+                text = stringResource(R.string.tartarus_license_buy),
+                color = TartarusAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clickable {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(supportUrl))
+                            )
+                        }
+                    }
+                    .padding(top = 10.dp)
+            )
+        }
+    }
+}
+
+
+/**
+ * FreeGate inner tabs (Matin): Auto Connection / Manual Connection.
+ * Manual is the exact previous FreeGate page, unchanged. Auto picks
+ * the fastest server by SPEED (never ping), skips dead/-1 servers,
+ * tries Japan public-vpn-* relays first, retries the next server on
+ * failure, and shows a live connection log box.
+ */
+@Composable
+private fun TartarusFreeGateTab(
+    freeServers: List<TartarusPanelSync.FreeServer>,
+    selectedId: String?,
+    panelSyncState: PanelSyncState,
+    devicePing: Map<String, Long>,
+    softEtherState: TartarusSoftEther.SoftEtherState,
+    autoMode: Boolean,
+    autoCountry: String?,
+    onAutoModeChange: (Boolean) -> Unit,
+    onAutoCountryChange: (String?) -> Unit,
+    onAutoConnect: () -> Unit,
+    onSelect: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onTest: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Segmented inner tabs, same navy/white identity as the app.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(TartarusSearchBg)
+                .border(1.dp, TartarusDivider, RoundedCornerShape(12.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf(
+                true to R.string.tartarus_freegate_auto_connection,
+                false to R.string.tartarus_freegate_manual_connection
+            ).forEach { (isAuto, labelRes) ->
+                val selected = autoMode == isAuto
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (selected) TartarusNavy else Color.Transparent)
+                        .clickable { onAutoModeChange(isAuto) }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        color = if (selected) Color.White else TartarusInk,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (autoMode) {
+                TartarusFreeGateAutoTab(
+                    freeServers = freeServers,
+                    devicePing = devicePing,
+                    panelSyncState = panelSyncState,
+                    softEtherState = softEtherState,
+                    autoCountry = autoCountry,
+                    onAutoCountryChange = onAutoCountryChange,
+                    onAutoConnect = onAutoConnect,
+                    onRefresh = onRefresh
+                )
+            } else {
+                TartarusFreeGateManualTab(
+                    freeServers = freeServers,
+                    selectedId = selectedId,
+                    panelSyncState = panelSyncState,
+                    devicePing = devicePing,
+                    softEtherState = softEtherState,
+                    onSelect = onSelect,
+                    onRefresh = onRefresh,
+                    onTest = onTest
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TartarusFreeGateAutoTab(
+    freeServers: List<TartarusPanelSync.FreeServer>,
+    devicePing: Map<String, Long>,
+    panelSyncState: PanelSyncState,
+    softEtherState: TartarusSoftEther.SoftEtherState,
+    autoCountry: String?,
+    onAutoCountryChange: (String?) -> Unit,
+    onAutoConnect: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    val countries = remember(freeServers, devicePing) {
+        TartarusFreeGate.autoCountries(freeServers, devicePing)
+    }
+    val totalAvailable = countries.sumOf { it.count }
+    val fastest = remember(freeServers, devicePing, autoCountry) {
+        TartarusFreeGate.autoCandidates(freeServers, autoCountry, devicePing).firstOrNull()
+    }
+    val autoLog by TartarusFreeGateAuto.log.collectAsStateWithLifecycle()
+    val autoRunning by TartarusFreeGateAuto.running.collectAsStateWithLifecycle()
+    val isActive = autoRunning ||
+        softEtherState is TartarusSoftEther.SoftEtherState.Connecting ||
+        softEtherState is TartarusSoftEther.SoftEtherState.Connected
+    val gold = Color(0xFFE8B33D)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 88.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.tartarus_freegate_auto_hint),
+            color = TartarusMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(bottom = 10.dp)
+        )
+        if (countries.isEmpty()) {
+            Text(
+                text = stringResource(R.string.tartarus_no_servers),
+                color = TartarusMuted,
+                fontSize = 15.sp,
+                modifier = Modifier.padding(vertical = 24.dp)
+            )
+            Text(
+                text = if (panelSyncState == PanelSyncState.Refreshing) {
+                    stringResource(R.string.tartarus_panel_refreshing)
+                } else {
+                    stringResource(R.string.tartarus_refresh)
+                },
+                color = TartarusAccent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable(onClick = onRefresh).padding(8.dp)
+            )
+        } else {
+            // Auto country first, then every available location with
+            // its exact available count. 3 columns, scrolls — scales
+            // from 6 to 15+ locations without changing shape.
+            val tiles = listOf<TartarusFreeGate.AutoCountry?>(null) + countries
+            tiles.chunked(3).forEach { chunk ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    chunk.forEach { country ->
+                        val selected = autoCountry == country?.countryCode
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 78.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) TartarusSelectedBg else TartarusCardBg)
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) gold else TartarusDivider,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onAutoCountryChange(country?.countryCode) }
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = if (country == null) "🌍" else {
+                                    TartarusFreeGate.countryFlagEmoji(country.countryCode)
+                                        .ifEmpty { "🌍" }
+                                },
+                                fontSize = 22.sp,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = if (country == null) {
+                                    stringResource(R.string.tartarus_freegate_auto_country)
+                                } else {
+                                    country.country
+                                },
+                                color = TartarusInk,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 3.dp)
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.tartarus_freegate_count,
+                                    country?.count ?: totalAvailable
+                                ),
+                                color = TartarusMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                    }
+                    repeat(3 - chunk.size) { Spacer(modifier = Modifier.weight(1f)) }
+                }
+            }
+            fastest?.let { server ->
+                Text(
+                    text = "Fastest: ${server.name}" +
+                        (server.speedMbps?.let { " • ${"%.0f".format(it)} Mbps" } ?: ""),
+                    color = TartarusMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
+                )
+            }
+        }
+
+        // Boxed navy Connect/Disconnect, like Aether/Foxy.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(TartarusNavy)
+                .clickable(onClick = onAutoConnect),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stringResource(
+                    if (isActive) R.string.tartarus_disconnect else R.string.tartarus_connect
+                ),
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        // Connection log box: lines appear as stages really happen.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(TartarusCardBg)
+                .border(1.dp, TartarusDivider, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.tartarus_freegate_auto_log),
+                color = TartarusInk,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+            if (autoLog.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.tartarus_freegate_auto_log_empty),
+                    color = TartarusMuted,
+                    fontSize = 12.sp
+                )
+            } else {
+                autoLog.forEach { line ->
+                    Text(
+                        text = line,
+                        color = when {
+                            line.startsWith("Connected") -> TartarusGreen
+                            line.startsWith("Failed") -> TartarusAlert
+                            else -> TartarusInk
+                        },
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(vertical = 1.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1011,7 +1756,7 @@ private fun TartarusLicenseCard(
  * rows never open an editor (free servers have nothing to edit).
  */
 @Composable
-private fun TartarusFreeGateTab(
+private fun TartarusFreeGateManualTab(
     freeServers: List<TartarusPanelSync.FreeServer>,
     selectedId: String?,
     panelSyncState: PanelSyncState,
@@ -1583,12 +2328,12 @@ private fun TartarusConnectBox(label: String, onClick: () -> Unit) {
 }
 
 /**
- * Masque tab (TEST build, foxy-test branch): Aether gool — a WireGuard
- * WARP identity registered inside a MASQUE tunnel, exiting through a
- * NAT64 abroad (NL/GB/FI/US) since Aether 2.5.0, so the location is
- * foreign instead of Iran. Country chips pick the NAT64; Auto leaves
- * the choice to the core. Connect goes through
- * MainAction.ToggleMasque (stock AETHER profile, see [TartarusMasque]).
+ * Aether tab (design B "Centered Minimal", picked by Matin
+ * 2026-12-17): only this page body changed — header, announcement
+ * and bottom nav stay as they are. Aether gool exits through a
+ * NAT64 abroad (NL/GB/FI/US); flag tiles pick the exit, Auto leaves
+ * the choice to the core. The status ring and the big button both
+ * toggle through MainAction.ToggleMasque (see [TartarusMasque]).
  */
 @Composable
 private fun TartarusMasqueTab(
@@ -1600,6 +2345,19 @@ private fun TartarusMasqueTab(
     onTransportChange: (String) -> Unit
 ) {
     var showDiagnostics by remember { mutableStateOf(false) }
+    val gold = Color(0xFFE8B33D)
+    val transportLabel = when (transport) {
+        TartarusMasque.Transport.H3.name -> "H3"
+        TartarusMasque.Transport.H2.name -> "H2"
+        else -> stringResource(R.string.tartarus_masque_auto)
+    }
+    val countryName = when (country) {
+        "NL" -> stringResource(R.string.tartarus_masque_country_nl)
+        "GB" -> stringResource(R.string.tartarus_masque_country_gb)
+        "FI" -> stringResource(R.string.tartarus_masque_country_fi)
+        "US" -> stringResource(R.string.tartarus_masque_country_us)
+        else -> stringResource(R.string.tartarus_masque_auto)
+    }
 
     Column(
         modifier = Modifier
@@ -1612,7 +2370,7 @@ private fun TartarusMasqueTab(
         Text(
             text = stringResource(R.string.tartarus_masque_title),
             color = TartarusAccent,
-            fontSize = 20.sp,
+            fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
@@ -1622,60 +2380,150 @@ private fun TartarusMasqueTab(
             fontSize = 14.sp,
             textAlign = TextAlign.Center
         )
-        TartarusFramedCard {
-        Text(
-            text = stringResource(R.string.tartarus_masque_country),
-            color = TartarusAccent,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TartarusMasque.COUNTRIES.forEach { choice ->
-                val selected = country == choice
-                Text(
-                    text = choice ?: stringResource(R.string.tartarus_masque_auto),
-                    color = if (selected) Color.White else TartarusAccent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) TartarusNavy else TartarusSectionBg)
-                        .clickable {
-                                onCountryChange(choice)
-                                if (masqueRunning && choice != country) {
-                                    onAction(
-                                        MainAction.ToggleMasque(
-                                            choice, transport, forceRestart = true
-                                        )
-                                    )
-                                }
-                            }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                )
-            }
+        Spacer(modifier = Modifier.height(10.dp))
+        // Status ring: green arc + power mark when connected, quiet
+        // grey ring when not. Tapping it toggles, like the button.
+        val ringColor = if (masqueRunning) TartarusGreen else TartarusDivider
+        val powerColor = TartarusAccent
+        Canvas(
+            modifier = Modifier
+                .size(150.dp)
+                .clip(CircleShape)
+                .clickable { onAction(MainAction.ToggleMasque(country, transport)) }
+        ) {
+            val stroke = 10.dp.toPx()
+            val inset = stroke / 2
+            drawArc(
+                color = ringColor,
+                startAngle = -55f,
+                sweepAngle = 290f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - stroke, size.height - stroke),
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            // Power mark: vertical bar + open arc under it.
+            drawLine(
+                color = powerColor,
+                start = Offset(size.width / 2, size.height * 0.30f),
+                end = Offset(size.width / 2, size.height * 0.52f),
+                strokeWidth = 9.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawArc(
+                color = powerColor,
+                startAngle = -35f,
+                sweepAngle = 250f,
+                useCenter = false,
+                topLeft = Offset(size.width * 0.32f, size.height * 0.34f),
+                size = Size(size.width * 0.36f, size.height * 0.36f),
+                style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
+            )
         }
         Text(
-            text = stringResource(R.string.tartarus_masque_transport),
+            text = stringResource(
+                if (masqueRunning) R.string.tartarus_masque_connected
+                else R.string.tartarus_masque_disconnected
+            ),
             color = TartarusAccent,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TartarusMasque.Transport.entries.forEach { choice ->
-                val selected = transport == choice.name
-                Text(
-                    text = when (choice) {
-                        TartarusMasque.Transport.AUTO -> stringResource(R.string.tartarus_masque_auto)
-                        TartarusMasque.Transport.H3 -> "H3"
-                        TartarusMasque.Transport.H2 -> "H2"
-                    },
-                    color = if (selected) Color.White else TartarusAccent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
+        Text(
+            text = "$countryName · $transportLabel",
+            color = TartarusMuted,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.tartarus_masque_country),
+            color = TartarusMuted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            TartarusMasque.COUNTRIES.forEach { choice ->
+                val selected = country == choice
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) TartarusNavy else TartarusSectionBg)
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(TartarusCardBg)
+                        .border(
+                            width = if (selected) 2.dp else 1.dp,
+                            color = if (selected) gold else TartarusDivider,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable {
+                            onCountryChange(choice)
+                            if (masqueRunning && choice != country) {
+                                onAction(
+                                    MainAction.ToggleMasque(
+                                        choice, transport, forceRestart = true
+                                    )
+                                )
+                            }
+                        }
+                        .padding(vertical = 10.dp)
+                ) {
+                    Text(
+                        text = if (choice == null) "🌍"
+                        else TartarusFreeGate.countryFlagEmoji(choice),
+                        fontSize = 24.sp
+                    )
+                    Text(
+                        text = choice ?: stringResource(R.string.tartarus_masque_auto),
+                        color = if (selected) TartarusAccent else TartarusMuted,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = stringResource(R.string.tartarus_masque_transport),
+                color = TartarusMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(TartarusSectionBg)
+                    .padding(4.dp)
+            ) {
+                TartarusMasque.Transport.entries.forEach { choice ->
+                    val selected = transport == choice.name
+                    Text(
+                        text = when (choice) {
+                            TartarusMasque.Transport.AUTO ->
+                                stringResource(R.string.tartarus_masque_auto)
+                            TartarusMasque.Transport.H3 -> "H3"
+                            TartarusMasque.Transport.H2 -> "H2"
+                        },
+                        color = if (selected) Color.White else TartarusMuted,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (selected) TartarusNavy else Color.Transparent)
+                            .clickable {
                                 onTransportChange(choice.name)
                                 if (masqueRunning && choice.name != transport) {
                                     onAction(
@@ -1685,14 +2533,28 @@ private fun TartarusMasqueTab(
                                     )
                                 }
                             }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                )
+                            .padding(vertical = 8.dp)
+                    )
+                }
             }
         }
-        }
-        TartarusConnectBox(stringResource(R.string.tartarus_masque_connect)) {
-            onAction(MainAction.ToggleMasque(country, transport))
-        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = stringResource(
+                if (masqueRunning) R.string.tartarus_disconnect
+                else R.string.tartarus_connect
+            ),
+            color = Color.White,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(TartarusNavy)
+                .clickable { onAction(MainAction.ToggleMasque(country, transport)) }
+                .padding(vertical = 16.dp)
+        )
         TextButton(onClick = { showDiagnostics = true }) {
             Text(stringResource(R.string.tartarus_masque_diagnostics))
         }
@@ -1702,7 +2564,6 @@ private fun TartarusMasqueTab(
                 onClose = { showDiagnostics = false }
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.tartarus_masque_credit),
             color = TartarusMuted,
@@ -1747,7 +2608,7 @@ private fun TartarusFoxyTab(
         Text(
             text = stringResource(R.string.tartarus_foxy_title),
             color = TartarusAccent,
-            fontSize = 20.sp,
+            fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
@@ -1784,17 +2645,67 @@ private fun TartarusFoxyTab(
         }
         when (val state = foxyState) {
             is TartarusFoxy.FoxyState.Ready -> {
-                Text(
-                    text = state.email,
-                    color = TartarusAccent,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(TartarusCardBg)
+                        .border(1.dp, TartarusDivider, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFF7139))
+                    ) {
+                        Text(
+                            text = "F",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.tartarus_foxy_account),
+                            color = TartarusAccent,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = state.email,
+                            color = TartarusMuted,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "✓",
+                        color = TartarusGreen,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 FoxyQuotaCard(state)
                 FoxyLocationPicker()
-                TartarusConnectBox(stringResource(R.string.tartarus_foxy_connect)) {
-                    onAction(MainAction.ToggleFoxy)
-                }
+                Text(
+                    text = stringResource(R.string.tartarus_connect),
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(TartarusNavy)
+                        .clickable { onAction(MainAction.ToggleFoxy) }
+                        .padding(vertical = 16.dp)
+                )
                 TextButton(onClick = { TartarusFoxy.signOut() }) {
                     Text(stringResource(R.string.tartarus_foxy_sign_out))
                 }
@@ -1960,7 +2871,7 @@ private fun FoxyQuotaCard(state: TartarusFoxy.FoxyState.Ready) {
                     .height(8.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(
-                        if (fraction >= 0.9f) TartarusAlert else TartarusAccent
+                        if (fraction >= 0.9f) TartarusAlert else TartarusGreen
                     )
             )
         }
@@ -2061,23 +2972,33 @@ private fun FoxyLocationPicker() {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
                             .background(
-                                if (isSelected) TartarusNavy else Color.Transparent
+                                if (isSelected) TartarusSelectedBg else TartarusCardBg
+                            )
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) {
+                                    Color(0xFFE8B33D)
+                                } else {
+                                    TartarusDivider
+                                },
+                                shape = RoundedCornerShape(14.dp)
                             )
                             .clickable { TartarusFoxy.setLocation(loc.code) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = TartarusFreeGate.countryFlagEmoji(loc.code),
-                            fontSize = 16.sp
+                            fontSize = 24.sp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = loc.name,
-                            color = if (isSelected) Color.White else TartarusInk,
-                            fontSize = 14.sp,
+                            color = TartarusInk,
+                            fontSize = 15.sp,
                             fontWeight = if (isSelected) {
                                 FontWeight.Bold
                             } else {
@@ -2090,7 +3011,7 @@ private fun FoxyLocationPicker() {
                         if (loc.pingMs > 0) {
                             Text(
                                 text = "${loc.pingMs} ms",
-                                color = if (isSelected) Color.White else TartarusMuted,
+                                color = TartarusMuted,
                                 fontSize = 12.sp
                             )
                         }
@@ -2098,7 +3019,7 @@ private fun FoxyLocationPicker() {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "✓",
-                                color = Color.White,
+                                color = Color(0xFFC77414),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -2355,6 +3276,64 @@ internal fun tartarusSplitFlagName(remarks: String): Pair<String, String> {
         if (name.isNotEmpty()) return flag to name
     }
     return "" to trimmed
+}
+
+
+/** Design E server card at 80% scale (Matin, 2026-12-19): flag + full name (wraps, never ellipsized) + ping. */
+@Composable
+private fun TartarusServerCardE(
+    row: ServerRowUiModel,
+    isSelected: Boolean,
+    isStarred: Boolean = false,
+    onSelect: (String) -> Unit
+) {
+    val (flag, name) = tartarusSplitFlagName(row.remarks)
+    val pingText = if (row.testDelayMillis == 0L) "— ms"
+        else stringResource(R.string.server_test_delay_value, row.testDelayMillis)
+    val gold = Color(0xFFE8B33D)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isSelected) TartarusSelectedBg else TartarusCardBg)
+            .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = if (isSelected) gold else TartarusDivider,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable { onSelect(row.guid) }
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = flag.ifEmpty { "🌍" }, fontSize = 16.sp, maxLines = 1)
+        Column(modifier = Modifier.weight(1f).padding(start = 6.dp)) {
+            if (isStarred) {
+                Text(text = "⭐", fontSize = 10.sp, maxLines = 1)
+            }
+            TartarusBidiText(
+                text = name,
+                color = TartarusInk,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 3,
+                overflow = TextOverflow.Visible
+            )
+            Text(
+                text = if (isSelected) "✓ $pingText" else pingText,
+                color = when {
+                    row.testDelayMillis > 230 || row.testDelayMillis < 0 -> TartarusAlert
+                    row.testDelayMillis > 0 -> TartarusGreen
+                    isSelected -> gold
+                    else -> TartarusMuted
+                },
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.padding(top = 1.dp)
+            )
+        }
+    }
 }
 
 /**
@@ -2642,7 +3621,7 @@ private fun TartarusFreeServerRow(
                     text = pingText,
                     // Matin's call: green up to 230 ms, red above it
                     // (no yellow — it reads badly).
-                    color = if ((pingMs ?: 0) > 230) TartarusAlert else TartarusGreen,
+                    color = if ((pingMs ?: 0) > 230 || (pingMs ?: 0) < 0) TartarusAlert else TartarusGreen,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(start = 8.dp)

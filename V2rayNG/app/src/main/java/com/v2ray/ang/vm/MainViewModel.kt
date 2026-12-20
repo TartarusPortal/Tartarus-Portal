@@ -196,9 +196,8 @@ class MainViewModel(
         val server = _freeServers.value.firstOrNull { it.id == id } ?: return
         viewModelScope.launch(ioDispatcher) {
             val ms = TartarusPanelSync.measureFreeServerPing(server)
-            if (ms != null) {
-                _freeServerDevicePing.value = _freeServerDevicePing.value + (id to ms)
-            }
+            // -1 = dead from this device; Auto Connection excludes it.
+            _freeServerDevicePing.value = _freeServerDevicePing.value + (id to (ms ?: -1L))
         }
     }
 
@@ -218,7 +217,8 @@ class MainViewModel(
                 val results = batch.map { server ->
                     async { server.id to TartarusPanelSync.measureFreeServerPing(server) }
                 }.awaitAll()
-                val measured = results.mapNotNull { (id, ms) -> ms?.let { id to it } }.toMap()
+                // -1 = dead from this device; Auto excludes those.
+                val measured = results.associate { (id, ms) -> id to (ms ?: -1L) }
                 if (measured.isNotEmpty()) {
                     _freeServerDevicePing.value = _freeServerDevicePing.value + measured
                 }
@@ -540,6 +540,7 @@ class MainViewModel(
             MainAction.Exit,
             MainAction.ToggleService,
             MainAction.ToggleFreeGate,
+            is MainAction.ToggleFreeGateAuto,
             MainAction.TestCurrentServer,
             MainAction.ImportQRcode,
             MainAction.ImportConfigLocal,
@@ -910,11 +911,16 @@ class MainViewModel(
         refreshPanelServers()
     }
 
-    /** Tartarus Portal: removes the stored license code and refreshes
-     * back to the free-tier premium list. */
+    /** Tartarus Portal: frees the one-device lock on the panel, removes
+     * the stored license code, and refreshes back to the free-tier
+     * premium list. The code can then activate again on this or
+     * another device. */
     fun removeLicense() {
-        TartarusPanelSync.storeLicenseCode("")
-        refreshPanelServers()
+        viewModelScope.launch(ioDispatcher) {
+            TartarusPanelSync.removeLicenseOnPanel()
+            TartarusPanelSync.storeLicenseCode("")
+            refreshPanelServers()
+        }
     }
 
     private fun exportAllAsync() {

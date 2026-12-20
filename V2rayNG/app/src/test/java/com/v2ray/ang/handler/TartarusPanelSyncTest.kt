@@ -354,6 +354,33 @@ class TartarusPanelSyncTest {
     }
 
     @Test
+    fun premiumCategoriesKeepPanelOrderAndFallback() {
+        val entries = listOf(
+            JsonObject().apply { addProperty("name", "Finland 1"); addProperty("category", "Finland — Simcard") },
+            JsonObject().apply { addProperty("name", "Amsterdam 2") },
+        )
+        val categories = TartarusPanelSync.premiumCategories(entries)
+        assertEquals(listOf("Finland 1", "Amsterdam 2"), categories.keys.toList())
+        assertEquals("Finland — Simcard", categories["Finland 1"])
+        assertEquals("Tartarus Portal", categories["Amsterdam 2"])
+        assertEquals(categories, TartarusPanelSync.parseServerCategories(
+            "{\"Finland 1\":\"Finland — Simcard\",\"Amsterdam 2\":\"Tartarus Portal\"}"
+        ))
+    }
+
+    @Test
+    fun premiumStarredKeepsOnlyStarredNames() {
+        val entries = listOf(
+            JsonObject().apply { addProperty("name", "Amsterdam 2"); addProperty("starred", true) },
+            JsonObject().apply { addProperty("name", "Finland 1"); addProperty("starred", false) },
+            JsonObject().apply { addProperty("name", "Germany 1") },
+        )
+        assertEquals(setOf("Amsterdam 2"), TartarusPanelSync.premiumStarred(entries))
+        assertEquals(setOf("Amsterdam 2"),
+            TartarusPanelSync.parseStarredServers("[\"Amsterdam 2\"]"))
+    }
+
+    @Test
     fun panelConfigUrlCarriesLicenseOnlyWhenStored() {
         assertEquals(
             "https://tartarus.cv/api/config-lite",
@@ -367,6 +394,11 @@ class TartarusPanelSyncTest {
             "https://tartarus.cv/api/config-lite?license=TP-TEST-CODE",
             TartarusPanelSync.panelConfigUrl("TP-TEST-CODE"),
         )
+        // One-device lock: the device id rides along with the code.
+        assertEquals(
+            "https://tartarus.cv/api/config-lite?license=TP-TEST-CODE&device=device-1234",
+            TartarusPanelSync.panelConfigUrl("TP-TEST-CODE", "device-1234"),
+        )
     }
 
     @Test
@@ -378,6 +410,12 @@ class TartarusPanelSyncTest {
         assertEquals("Tester", valid.label)
         assertEquals(1893456000000L, valid.expiresAt)
         assertFalse(TartarusPanelSync.parseLicenseStatus("""{"valid":false}""").valid)
+        assertEquals(
+            "device_mismatch",
+            TartarusPanelSync.parseLicenseStatus(
+                """{"valid":false,"reason":"device_mismatch"}"""
+            ).reason,
+        )
         assertFalse(TartarusPanelSync.parseLicenseStatus("not json").valid)
     }
 

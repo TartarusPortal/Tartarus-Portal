@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.telephony.TelephonyManager
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +24,8 @@ import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.TartarusChain
 import com.v2ray.ang.handler.TartarusFoxy
+import com.v2ray.ang.handler.TartarusFreeGate
+import com.v2ray.ang.handler.TartarusFreeGateAuto
 import com.v2ray.ang.handler.TartarusMasque
 import com.v2ray.ang.handler.TartarusOpenVpn
 import com.v2ray.ang.handler.TartarusPanelSync
@@ -58,6 +61,15 @@ import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.MainViewModel
 import vn.unlimit.softether.SoftEtherVpnService
+import androidx.lifecycle.lifecycleScope
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 open class MainActivity : HelperBaseComponentActivity() {
 
@@ -89,7 +101,16 @@ open class MainActivity : HelperBaseComponentActivity() {
     // engine resumes its own start after the user grants permission.
     private val requestVpnPermissionForFreeGate =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == RESULT_OK) startFreeGateVpn()
+            if (it.resultCode == RESULT_OK) {
+                if (pendingAutoStart) {
+                    pendingAutoStart = false
+                    startFreeGateAuto(pendingAutoCountry)
+                } else {
+                    startFreeGateVpn()
+                }
+            } else {
+                pendingAutoStart = false
+            }
         }
 
     private val profileEditorLauncher =
@@ -173,6 +194,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         when (action) {
             MainAction.ToggleService -> handleFabAction()
             MainAction.ToggleFreeGate -> handleFreeGateToggle()
+            is MainAction.ToggleFreeGateAuto -> handleFreeGateAutoToggle(action.countryCode)
             MainAction.ToggleFoxy -> handleFoxyToggle()
             is MainAction.ToggleMasque -> handleMasqueToggle(action.country, action.transport, action.forceRestart)
             MainAction.TestCurrentServer -> handleLayoutTestClick()
@@ -243,7 +265,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             // One engine at a time: an Xray start must stop SoftEther
             // and OpenVPN first, or the tunnels would fight over the TUN.
             stopChain()
-            if (TartarusSoftEther.isRunning) TartarusSoftEther.disconnect(this)
+            if (TartarusSoftEther.isRunning) { cancelFreeGateAuto(); TartarusSoftEther.disconnect(this) }
             if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
             if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
             requestServiceStart()
@@ -268,6 +290,7 @@ open class MainActivity : HelperBaseComponentActivity() {
 
     private fun handleFreeGateToggle() {
         if (TartarusSoftEther.isRunning || chainActive) {
+            cancelFreeGateAuto()
             stopChain()
             TartarusSoftEther.disconnect(this)
             return
@@ -295,6 +318,186 @@ open class MainActivity : HelperBaseComponentActivity() {
         if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
         val intent = VpnService.prepare(this)
         if (intent == null) startFreeGateVpn() else requestVpnPermissionForFreeGate.launch(intent)
+    }
+
+
+    // ---------- FreeGate Auto Connection ----------
+    private var autoJob: Job? = null
+    private var pendingAutoStart = false
+    private var pendingAutoCountry: String? = null
+
+    private fun cancelFreeGateAuto() {
+        autoJob?.cancel()
+        autoJob = null
+        TartarusFreeGateAuto.finish()
+    }
+
+    /**
+     * Auto Connection toggle: disconnect when SoftEther/auto is
+     * running, otherwise run the fastest-by-speed attempt sequence
+     * for [countryCode] (null = Auto country).
+     */
+    private fun handleFreeGateAutoToggle(countryCode: String?) {
+        if (TartarusFreeGateAuto.running.value || TartarusSoftEther.isRunning) {
+            cancelFreeGateAuto()
+            stopChain()
+            TartarusSoftEther.disconnect(this)
+            TartarusFreeGateAuto.add("Disconnected")
+            return
+        }
+        if (!TartarusSoftEther.isEngineAvailable) {
+            toast(R.string.tartarus_softether_not_installed)
+            return
+        }
+        // One engine at a time, same arbitration as Manual.
+        if (mainViewModel.uiState.value.isRunning) {
+            LauncherManager.stopService(this)
+            mainViewModel.onAction(MainAction.RefreshServiceState)
+        }
+        if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
+        if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
+        val intent = VpnService.prepare(this)
+        if (intent == null) {
+            startFreeGateAuto(countryCode)
+        } else {
+            pendingAutoStart = true
+            pendingAutoCountry = countryCode
+            requestVpnPermissionForFreeGate.launch(intent)
+        }
+    }
+
+    /**
+     * The Auto attempt sequence. Ranking is by SPEED (VPN Gate Mbps),
+     * never ping; dead/-1 servers are excluded up front and a quick
+     * TCP liveness probe skips unreachable hosts without a full
+     * SoftEther attempt. Japan public-vpn-* relays go first. Each
+     * stage is written to the log box as it really happens; success
+     * requires real traffic through the tunnel, otherwise the next
+     * server is tried (max 8 SoftEther attempts).
+     */
+    private fun startFreeGateAuto(countryCode: String?) {
+        cancelFreeGateAuto()
+        SoftEtherVpnService.notificationTargetActivity = MainActivity::class.java
+        autoJob = lifecycleScope.launch {
+            TartarusFreeGateAuto.begin()
+            try {
+                val where = countryCode?.let { code ->
+                    mainViewModel.freeServers.value
+                        .firstOrNull { it.countryCode.equals(code, ignoreCase = true) }
+                        ?.country ?: code
+                } ?: "Auto"
+                TartarusFreeGateAuto.add("Selecting fastest server ($where, by speed)...")
+                val candidates = TartarusFreeGate.autoCandidates(
+                    mainViewModel.freeServers.value,
+                    countryCode,
+                    mainViewModel.freeServerDevicePing.value,
+                )
+                if (candidates.isEmpty()) {
+                    TartarusFreeGateAuto.add("Failed: no available servers — tap Refresh")
+                    return@launch
+                }
+                var attempts = 0
+                for (server in candidates) {
+                    ensureActive()
+                    if (attempts >= 8) break
+                    // Dead check: unreachable host = skip, no attempt spent.
+                    val alive = TartarusPanelSync.measureFreeServerPing(server, 2500)
+                    ensureActive()
+                    if (alive == null) {
+                        TartarusFreeGateAuto.add("✕ ${server.name} unreachable — skipping")
+                        continue
+                    }
+                    attempts++
+                    mainViewModel.selectFreeServer(server.id)
+                    val speed = server.speedMbps?.let { " • ${"%.0f".format(it)} Mbps" } ?: ""
+                    TartarusFreeGateAuto.add(
+                        "Connecting to SoftEther • ${server.name} (${server.country})$speed"
+                    )
+                    if (!TartarusSoftEther.connect(this@MainActivity, server)) {
+                        TartarusFreeGateAuto.add("✕ ${server.name} could not start — trying next server...")
+                        continue
+                    }
+                    // Watch the real SoftEther stages for the log box.
+                    var connected = false
+                    var failed = false
+                    val seenStages = mutableSetOf<String>()
+                    val deadline = System.currentTimeMillis() + 35_000
+                    while (System.currentTimeMillis() < deadline) {
+                        ensureActive()
+                        when (val state = TartarusSoftEther.state.value) {
+                            is TartarusSoftEther.SoftEtherState.Connected -> {
+                                connected = true
+                                break
+                            }
+                            is TartarusSoftEther.SoftEtherState.Failed -> {
+                                failed = true
+                                break
+                            }
+                            is TartarusSoftEther.SoftEtherState.Connecting -> {
+                                val line = when (state.detail) {
+                                    "TLS_HANDSHAKE", "PROTOCOL_HANDSHAKE" -> "TLS Handshake..."
+                                    "AUTHENTICATING" -> "Authenticating..."
+                                    "SESSION_SETUP" -> "Establishing tunnel..."
+                                    else -> null
+                                }
+                                if (line != null && seenStages.add(line)) {
+                                    TartarusFreeGateAuto.add(line)
+                                }
+                            }
+                            else -> Unit
+                        }
+                        delay(300)
+                    }
+                    if (!connected) {
+                        TartarusFreeGateAuto.add(
+                            if (failed) "✕ ${server.name} failed — trying next server..."
+                            else "✕ ${server.name} timed out — trying next server..."
+                        )
+                        TartarusSoftEther.disconnect(this@MainActivity)
+                        delay(800)
+                        continue
+                    }
+                    if (seenStages.none { it.startsWith("Establishing") }) {
+                        TartarusFreeGateAuto.add("Establishing tunnel...")
+                    }
+                    TartarusFreeGateAuto.add("Checking real traffic...")
+                    val trafficOk = withContext(Dispatchers.IO) { checkRealTraffic() }
+                    ensureActive()
+                    if (trafficOk) {
+                        TartarusFreeGateAuto.add("Connected • ${server.name} (${server.country})")
+                        return@launch
+                    }
+                    TartarusFreeGateAuto.add("✕ ${server.name} connected but no traffic — trying next server...")
+                    TartarusSoftEther.disconnect(this@MainActivity)
+                    delay(800)
+                }
+                TartarusFreeGateAuto.add("Failed: no server passed — try again or pick another country")
+            } finally {
+                TartarusFreeGateAuto.finish()
+            }
+        }
+    }
+
+    /** Real-traffic gate: an HTTPS 204 through the tunnel. */
+    private fun checkRealTraffic(): Boolean {
+        for (endpoint in listOf(
+            "https://www.gstatic.com/generate_204",
+            "https://cp.cloudflare.com/generate_204",
+        )) {
+            try {
+                val conn = URL(endpoint).openConnection() as HttpURLConnection
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.instanceFollowRedirects = false
+                conn.setRequestProperty("User-Agent", "TartarusPortal")
+                val code = conn.responseCode
+                conn.disconnect()
+                if (code == 204 || code == 200) return true
+            } catch (e: Exception) {
+                LogUtil.d(AppConfig.TAG, "FreeGate auto traffic check failed: ${e.message}")
+            }
+        }
+        return false
     }
 
     private fun startFreeGateVpn() {
@@ -435,7 +638,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             return
         }
         stopChain()
-        if (TartarusSoftEther.isRunning) TartarusSoftEther.disconnect(this)
+        if (TartarusSoftEther.isRunning) { cancelFreeGateAuto(); TartarusSoftEther.disconnect(this) }
         if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
         if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
         TartarusFoxy.ensureCore(this)
@@ -451,24 +654,112 @@ open class MainActivity : HelperBaseComponentActivity() {
      * libaether, Xray dials its SOCKS5), so connecting stops
      * SoftEther/OpenVPN/Foxy first — one engine at a time.
      */
+    /** TartarusPortal: generation counter cancelling a running Masque fallback walk. */
+    @Volatile
+    private var masqueFallbackGeneration = 0
+
     private fun handleMasqueToggle(country: String?, transport: String? = null, forceRestart: Boolean = false) {
         val masqueSelected = mainViewModel.uiState.value.selectedGuid == TartarusMasque.PROFILE_GUID
         if (TartarusMasque.toggleDecision(
                 mainViewModel.uiState.value.isRunning, masqueSelected, forceRestart
             ) == TartarusMasque.ToggleDecision.STOP
         ) {
+            masqueFallbackGeneration++
             LauncherManager.stopService(this)
             mainViewModel.onAction(MainAction.RefreshServiceState)
             return
         }
         stopChain()
-        if (TartarusSoftEther.isRunning) TartarusSoftEther.disconnect(this)
+        if (TartarusSoftEther.isRunning) { cancelFreeGateAuto(); TartarusSoftEther.disconnect(this) }
         if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
         if (TartarusFoxy.isCoreRunning) TartarusFoxy.stopCore()
         if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
-        TartarusMasque.ensureProfile(country, transport)
-        mainViewModel.onAction(MainAction.RefreshGroups)
-        requestServiceStart()
+        // VPN permission dialog first: one plain start, fallback walk
+        // from the next tap once permission exists.
+        if (SettingsManager.isVpnMode() && VpnService.prepare(this) != null) {
+            TartarusMasque.ensureProfile(country, transport)
+            mainViewModel.onAction(MainAction.RefreshGroups)
+            requestServiceStart()
+            return
+        }
+        startMasqueFallback(country, transport)
+    }
+
+    /**
+     * TartarusPortal 2026-12-15: sequential MASQUE fallback. Walks
+     * the operator-ordered SNI plan (H3 STUN first, then H2, then
+     * next SNI), each attempt gated on real traffic (upload +
+     * response through the tunnel), remembers the last good combo
+     * per operator, and logs operator/transport/SNI/failure stage
+     * for Diagnostics. Capped plan, short per-attempt deadline.
+     */
+    private fun startMasqueFallback(country: String?, transport: String?) {
+        val generation = ++masqueFallbackGeneration
+        val telephony = getSystemService(TelephonyManager::class.java)
+        val operator = TartarusMasque.operatorOf(
+            telephony?.networkOperatorName, telephony?.networkOperator
+        )
+        val lastGood = TartarusMasque.decodeAttempt(
+            MmkvManager.decodeSettingsString(
+                AppConfig.PREF_MASQUE_LAST_GOOD + operator.name
+            )
+        )
+        val plan = TartarusMasque.attemptPlan(
+            operator, TartarusMasque.transportOf(transport), lastGood
+        )
+        LogUtil.w(
+            AppConfig.TAG,
+            "TartarusMasque: fallback start operator=$operator " +
+                "plan=${plan.joinToString { TartarusMasque.encodeAttempt(it) }}"
+        )
+        Thread {
+            for ((index, attempt) in plan.withIndex()) {
+                if (generation != masqueFallbackGeneration) return@Thread
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "TartarusMasque: attempt ${index + 1}/${plan.size} " +
+                        "operator=$operator transport=${attempt.transport} sni=${attempt.sni}"
+                )
+                runOnUiThread {
+                    TartarusMasque.ensureProfile(country, attempt.transport.name, attempt.sni)
+                    mainViewModel.onAction(MainAction.RefreshGroups)
+                    requestServiceStart()
+                }
+                val deadline = System.currentTimeMillis() + 30_000
+                var stage = "timeout"
+                while (System.currentTimeMillis() < deadline &&
+                    generation == masqueFallbackGeneration
+                ) {
+                    Thread.sleep(3_000)
+                    val probe = TartarusMasque.probeTraffic(SettingsManager.getSocksPort())
+                    stage = probe.stage
+                    if (probe.ok) {
+                        MmkvManager.encodeSettings(
+                            AppConfig.PREF_MASQUE_LAST_GOOD + operator.name,
+                            TartarusMasque.encodeAttempt(attempt)
+                        )
+                        LogUtil.w(
+                            AppConfig.TAG,
+                            "TartarusMasque: success operator=$operator " +
+                                "transport=${attempt.transport} sni=${attempt.sni} stage=$stage"
+                        )
+                        return@Thread
+                    }
+                }
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "TartarusMasque: failed operator=$operator " +
+                        "transport=${attempt.transport} sni=${attempt.sni} stage=$stage"
+                )
+                if (generation != masqueFallbackGeneration) return@Thread
+                runOnUiThread { LauncherManager.stopService(this) }
+                Thread.sleep(1_500)
+            }
+            if (generation == masqueFallbackGeneration) {
+                LogUtil.e(AppConfig.TAG, "TartarusMasque: all attempts failed operator=$operator")
+                runOnUiThread { toast(R.string.tartarus_masque_timeout) }
+            }
+        }.start()
     }
 
     private fun requestServiceStart() {
