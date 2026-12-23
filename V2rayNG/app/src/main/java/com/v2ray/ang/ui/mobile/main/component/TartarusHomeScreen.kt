@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -385,6 +386,14 @@ fun TartarusHomeScreen(
             )
         ) {
         Box(modifier = Modifier.fillMaxSize()) {
+          // The page is designed around the fixed global status pill/FAB:
+          // every tab body ends above their reserved area, so cards and
+          // credits never slide underneath them.
+          Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 92.dp)
+          ) {
             when (selectedTab) {
                 TAB_FREEGATE -> TartarusCompactTab(0.82f) { TartarusFreeGateTab(
                     freeServers = freeServers,
@@ -447,6 +456,7 @@ fun TartarusHomeScreen(
                     onRemoveLicense = { mainViewModel.removeLicense() }
                 )
             }
+          }
 
             // Bottom row: the status pill (connection state + server +
             // ping, Matin's call — it lives here, next to the connect
@@ -538,13 +548,15 @@ private fun TartarusNavyHeader(
             .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_privacy_24dp),
+        Image(
+            painter = painterResource(R.drawable.tartarus_logo_lava),
             contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(40.dp)
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .size(46.dp)
+                .offset(y = 5.dp)
         )
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.app_name).uppercase(Locale.ROOT),
@@ -1587,6 +1599,15 @@ private fun TartarusFreeGateTab(
                 )
             }
         }
+        Text(
+            text = stringResource(R.string.tartarus_softether_credit),
+            color = TartarusMuted,
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+        )
     }
 }
 
@@ -2380,6 +2401,7 @@ private fun TartarusMasqueTab(
     onTransportChange: (String) -> Unit
 ) {
     var showDiagnostics by remember { mutableStateOf(false) }
+    var showMoreCountries by remember { mutableStateOf(false) }
     val gold = Color(0xFFE8B33D)
     val transportLabel = when (transport) {
         TartarusMasque.Transport.H3.name -> "H3"
@@ -2391,7 +2413,8 @@ private fun TartarusMasqueTab(
         "GB" -> stringResource(R.string.tartarus_masque_country_gb)
         "FI" -> stringResource(R.string.tartarus_masque_country_fi)
         "US" -> stringResource(R.string.tartarus_masque_country_us)
-        else -> stringResource(R.string.tartarus_masque_auto)
+        else -> TartarusMasque.MORE_COUNTRIES.firstOrNull { it.first == country }?.second
+            ?: stringResource(R.string.tartarus_masque_auto)
     }
 
     Column(
@@ -2523,6 +2546,38 @@ private fun TartarusMasqueTab(
                 }
             }
         }
+        Text(
+            text = stringResource(R.string.tartarus_more_country),
+            color = TartarusAccent,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(TartarusCardBg)
+                .border(1.dp, TartarusDivider, RoundedCornerShape(14.dp))
+                .clickable { showMoreCountries = true }
+                .padding(vertical = 13.dp)
+        )
+        if (showMoreCountries) {
+            TartarusMoreCountrySheet(
+                country = country,
+                transport = transport,
+                onDismiss = { showMoreCountries = false },
+                onSelect = { choice ->
+                    showMoreCountries = false
+                    onCountryChange(choice)
+                    if (masqueRunning && choice != country) {
+                        onAction(
+                            MainAction.ToggleMasque(
+                                choice, transport, forceRestart = true
+                            )
+                        )
+                    }
+                }
+            )
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2605,6 +2660,144 @@ private fun TartarusMasqueTab(
             fontSize = 12.sp,
             textAlign = TextAlign.Center
         )
+    }
+}
+
+
+/** More Country bottom sheet: main NAT64 countries first, then the
+ * Psiphon handshake countries. The latter need H3 connection
+ * migration, so they are disabled while H2 is selected. */
+@Composable
+private fun TartarusMoreCountrySheet(
+    country: String?,
+    transport: String,
+    onDismiss: () -> Unit,
+    onSelect: (String?) -> Unit
+) {
+    val gold = Color(0xFFE8B33D)
+    val h2Selected = transport == TartarusMasque.Transport.H2.name
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
+                .background(TartarusSurface)
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 44.dp, height = 5.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(TartarusDivider)
+            )
+            Text(
+                text = stringResource(R.string.tartarus_more_countries),
+                color = TartarusAccent,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 14.dp, bottom = 10.dp)
+            )
+            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.tartarus_main_countries),
+                        color = TartarusMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    )
+                }
+                items(TartarusMasque.COUNTRIES) { choice ->
+                    val selected = country == choice
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) TartarusSelectedBg else TartarusCardBg)
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) gold else TartarusDivider,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable { onSelect(choice) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = if (choice == null) "🌍"
+                            else TartarusFreeGate.countryFlagEmoji(choice),
+                            fontSize = 24.sp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = choice ?: stringResource(R.string.tartarus_masque_auto),
+                            color = TartarusInk,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selected) Text(text = "✓", color = TartarusOrange, fontWeight = FontWeight.Bold)
+                    }
+                }
+                item {
+                    Text(
+                        text = stringResource(R.string.tartarus_more_countries),
+                        color = TartarusMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
+                    )
+                    if (h2Selected) {
+                        Text(
+                            text = stringResource(R.string.tartarus_more_country_h3_note),
+                            color = TartarusMuted,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+                }
+                items(TartarusMasque.MORE_COUNTRIES, key = { it.first }) { (code, name) ->
+                    val selected = country == code
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) TartarusSelectedBg else TartarusCardBg)
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) gold else TartarusDivider,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable(enabled = !h2Selected) { onSelect(code) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = TartarusFreeGate.countryFlagEmoji(code),
+                            fontSize = 24.sp,
+                            color = if (h2Selected) TartarusMuted else TartarusInk
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = name,
+                            color = if (h2Selected) TartarusMuted else TartarusInk,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(text = code, color = TartarusMuted, fontSize = 12.sp)
+                        if (selected) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = "✓", color = TartarusOrange, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -3000,7 +3193,7 @@ private fun FoxyLocationPicker() {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 190.dp)
+                    .heightIn(max = 248.dp)
             ) {
                 items(filtered, key = { it.code }) { loc ->
                     val isSelected = selected.equals(loc.code, true)
