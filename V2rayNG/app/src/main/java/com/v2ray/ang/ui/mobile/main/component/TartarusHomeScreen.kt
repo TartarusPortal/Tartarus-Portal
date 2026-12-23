@@ -233,6 +233,22 @@ private const val TAB_SETTINGS = 5
  * untouched. The stock [MainScreen] is kept intact (hidden, not deleted)
  * and still backs the TV launcher through [TvMainActivity].
  */
+/** Compact density for the four tall tabs (Matin, 2026-12-24): Aether,
+ * FreeGate, Foxy and Settings were much larger than Servers/Custom and
+ * scrolled on his phone. Scaling only these tab bodies keeps every
+ * control on one phone screen; header, status row, FAB, bottom nav,
+ * Servers and Custom keep their current size. */
+@Composable
+private fun TartarusCompactTab(scale: Float, content: @Composable () -> Unit) {
+    val baseDensity = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(
+            density = baseDensity.density * scale,
+            fontScale = baseDensity.fontScale
+        )
+    ) { content() }
+}
+
 @Composable
 fun TartarusHomeScreen(
     mainViewModel: MainViewModel,
@@ -370,7 +386,7 @@ fun TartarusHomeScreen(
         ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when (selectedTab) {
-                TAB_FREEGATE -> TartarusFreeGateTab(
+                TAB_FREEGATE -> TartarusCompactTab(0.82f) { TartarusFreeGateTab(
                     freeServers = freeServers,
                     selectedId = selectedFreeServerId,
                     panelSyncState = panelSyncState,
@@ -386,8 +402,8 @@ fun TartarusHomeScreen(
                     onSelect = { id -> mainViewModel.selectFreeServer(id) },
                     onRefresh = { mainViewModel.refreshPanelServers() },
                     onTest = { mainViewModel.testAllFreeServers() }
-                )
-                TAB_MASQUE -> TartarusMasqueTab(
+                ) }
+                TAB_MASQUE -> TartarusCompactTab(0.80f) { TartarusMasqueTab(
                     onAction = onAction,
                     country = masqueCountry,
                     transport = masqueTransport,
@@ -395,12 +411,12 @@ fun TartarusHomeScreen(
                         uiState.selectedGuid == TartarusMasque.PROFILE_GUID,
                     onCountryChange = { masqueCountry = it },
                     onTransportChange = { masqueTransport = it }
-                )
-                TAB_FOXY -> TartarusFoxyTab(
+                ) }
+                TAB_FOXY -> TartarusCompactTab(0.80f) { TartarusFoxyTab(
                     onAction = onAction,
                     xrayRunning = uiState.isRunning,
                     selectedGuid = uiState.selectedGuid
-                )
+                ) }
                 TAB_CUSTOM -> TartarusCustomTab(
                     rows = customState.rows,
                     selectedGuid = uiState.selectedGuid,
@@ -411,7 +427,7 @@ fun TartarusHomeScreen(
                         )
                     }
                 )
-                TAB_SETTINGS -> TartarusSettingsTab(onNavigate = onNavigate)
+                TAB_SETTINGS -> TartarusCompactTab(0.78f) { TartarusSettingsTab(onNavigate = onNavigate) }
                 else -> TartarusServersTab(
                     rows = panelState.rows,
                     selectedGuid = uiState.selectedGuid,
@@ -1644,7 +1660,7 @@ private fun TartarusFreeGateAutoTab(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 78.dp)
+                                .heightIn(min = 68.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (selected) TartarusSelectedBg else TartarusCardBg)
                                 .border(
@@ -2984,7 +3000,7 @@ private fun FoxyLocationPicker() {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
+                    .heightIn(max = 190.dp)
             ) {
                 items(filtered, key = { it.code }) { loc ->
                     val isSelected = selected.equals(loc.code, true)

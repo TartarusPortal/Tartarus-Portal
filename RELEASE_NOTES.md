@@ -1,15 +1,13 @@
-## Tartarus Portal 1.0.22 (TEST) 🚪🔥
+## Tartarus Portal 1.0.23 (TEST) 🚪🔥
 
 نسخه‌ی تستی — منتشر عمومی نشده و شاید هیچ‌وقت استفاده نشود.
 
 ### تغییرات
-- 📐 **Scale همه صفحه‌ها با عرض گوشی:** بدنه‌ی هر تب نسبت به عرض گوشی تنظیم می‌شود تا روی گوشی‌های باریک و پهن تناسب یکسان بماند؛ هدر و ناوبری پایین دست نخورده‌اند.
-- 🔒 **جلوگیری از بیرون‌کشیدن کانفیگ‌های Servers:** اشتراک‌گذاری، QR، خروجی گرفتن از همه و اشتراک محتوای کامل برای کانفیگ‌های پنل بسته شد؛ کانفیگ‌های Custom خود کاربر همچنان قابل اشتراک‌اند.
-- 🔒 **بکاپ کامل** وقتی کانفیگ پنل یا کد لایسنس داخل اپ باشد انجام نمی‌شود تا داخل فایل قابل اشتراک نرود و بکاپ خودکار اندروید هم خاموش شد.
+- 📐 **جمع‌وجور شدن تب‌های بزرگ:** Aether و FreeGate و Foxy و Settings کوچک‌تر شدند تا مثل Servers و Custom روی یک صفحه گوشی جا شوند و اسکرول نشوند؛ هدر، ناوبری پایین، Servers و Custom دست نخورده‌اند.
+- 🔒 بستن مسیرهای بیرون‌کشیدن کانفیگ‌های Servers از نسخه تستی قبلی سر جایش است.
 
 ### What's new (test)
-- Tab bodies scale to phone width around the 390dp design width.
-- Panel configs cannot leave via share, QR, export-all, full-content share or full backup; Android backup disabled.
+- Aether, FreeGate, Foxy and Settings tab bodies are compact-scaled to fit one phone screen like Servers/Custom.
 
 ### Credits
 Based On PattNG By Patterniha • Aether by CluvexStudio • SNI-Spoofing / dialMode by Parsa (@parsa222)
