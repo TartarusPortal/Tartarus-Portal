@@ -86,7 +86,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -95,6 +97,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -345,6 +348,13 @@ fun TartarusHomeScreen(
         // Panel announcement + update banners under the header.
         TartarusPanelBanners(appConfig = panelStatus.appConfig)
 
+        // Tartarus Portal test (2026-12-24): scale every tab BODY to the
+        // phone width around the 390dp design width, so narrow and wide
+        // Android phones keep the same proportions. Header, banners and
+        // bottom navigation stay outside this provider and do not change.
+        val baseDensity = LocalDensity.current
+        val screenWidthDp = LocalConfiguration.current.screenWidthDp
+        val bodyScale = (screenWidthDp / 390f).coerceIn(0.82f, 1.12f)
         // Tab content fills the space above the bottom navigation; the
         // floating connect button sits at its bottom-right corner.
         Box(
@@ -352,6 +362,13 @@ fun TartarusHomeScreen(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(
+                density = baseDensity.density * bodyScale,
+                fontScale = baseDensity.fontScale
+            )
+        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             when (selectedTab) {
                 TAB_FREEGATE -> TartarusFreeGateTab(
                     freeServers = freeServers,
@@ -462,6 +479,8 @@ fun TartarusHomeScreen(
                     }
                 )
             }
+        }
+        }
         }
 
         // Android bottom navigation: Masque (Aether) / FreeGate / Foxy /
