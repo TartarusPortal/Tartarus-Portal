@@ -386,13 +386,14 @@ fun TartarusHomeScreen(
             )
         ) {
         Box(modifier = Modifier.fillMaxSize()) {
-          // The page is designed around the fixed global status pill/FAB:
-          // every tab body ends above their reserved area, so cards and
-          // credits never slide underneath them.
+          // The global status pill/FAB float over a transparent area:
+          // tab content continues underneath them with no white reserved
+          // strip. Scrollable tabs keep bottom content padding so their
+          // last card/credit can still scroll clear of the controls.
           Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = 92.dp)
+                .background(Color.Transparent)
           ) {
             when (selectedTab) {
                 TAB_FREEGATE -> TartarusCompactTab(0.82f) { TartarusFreeGateTab(
@@ -1327,7 +1328,7 @@ private fun TartarusServersTab(
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(
-                    start = 10.dp, end = 10.dp, top = 3.dp, bottom = 70.dp
+                    start = 10.dp, end = 10.dp, top = 3.dp, bottom = 96.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
@@ -1640,7 +1641,7 @@ private fun TartarusFreeGateAutoTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 88.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 96.dp)
     ) {
         Text(
             text = stringResource(R.string.tartarus_freegate_auto_hint),
@@ -1970,7 +1971,7 @@ private fun TartarusFreeGateManualTab(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 // The floating button covers the bottom-right corner;
                 // the padding lets the last row scroll above it.
-                contentPadding = PaddingValues(bottom = 88.dp)
+                contentPadding = PaddingValues(bottom = 96.dp)
             ) {
                 groups.forEach { group ->
                     stickyHeader(key = group.countryCode) {
@@ -2246,7 +2247,7 @@ private fun TartarusCustomTab(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 // The floating button covers the bottom-right corner;
                 // the padding lets the last row scroll above it.
-                contentPadding = PaddingValues(bottom = 88.dp)
+                contentPadding = PaddingValues(bottom = 96.dp)
             ) {
                 items(rows, key = { it.guid }) { row ->
                     TartarusServerRow(
@@ -2283,7 +2284,7 @@ private fun TartarusSettingsTab(onNavigate: (MainDestination) -> Unit) {
                 .weight(1f)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 88.dp)
+            contentPadding = PaddingValues(bottom = 96.dp)
         ) {
             items(drawerItems, key = { it.name }) { destination ->
                 TartarusSettingsRow(
@@ -2421,9 +2422,9 @@ private fun TartarusMasqueTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 112.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             text = stringResource(R.string.tartarus_masque_title),
@@ -2438,14 +2439,14 @@ private fun TartarusMasqueTab(
             fontSize = 14.sp,
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         // Status ring: green arc + power mark when connected, quiet
         // grey ring when not. Tapping it toggles, like the button.
         val ringColor = if (masqueRunning) TartarusGreen else TartarusDivider
         val powerColor = TartarusAccent
         Canvas(
             modifier = Modifier
-                .size(150.dp)
+                .size(124.dp)
                 .clip(CircleShape)
                 .clickable { onAction(MainAction.ToggleMasque(country, transport)) }
         ) {
@@ -2494,7 +2495,7 @@ private fun TartarusMasqueTab(
             fontSize = 14.sp,
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = stringResource(R.string.tartarus_masque_country),
             color = TartarusMuted,
@@ -2530,7 +2531,7 @@ private fun TartarusMasqueTab(
                                 )
                             }
                         }
-                        .padding(vertical = 10.dp)
+                        .padding(vertical = 8.dp)
                 ) {
                     Text(
                         text = if (choice == null) "🌍"
@@ -2558,7 +2559,7 @@ private fun TartarusMasqueTab(
                 .background(TartarusCardBg)
                 .border(1.dp, TartarusDivider, RoundedCornerShape(14.dp))
                 .clickable { showMoreCountries = true }
-                .padding(vertical = 13.dp)
+                .padding(vertical = 11.dp)
         )
         if (showMoreCountries) {
             TartarusMoreCountrySheet(
@@ -2628,7 +2629,7 @@ private fun TartarusMasqueTab(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = stringResource(
                 if (masqueRunning) R.string.tartarus_disconnect
@@ -2643,7 +2644,7 @@ private fun TartarusMasqueTab(
                 .clip(RoundedCornerShape(16.dp))
                 .background(TartarusNavy)
                 .clickable { onAction(MainAction.ToggleMasque(country, transport)) }
-                .padding(vertical = 16.dp)
+                .padding(vertical = 14.dp)
         )
         TextButton(onClick = { showDiagnostics = true }) {
             Text(stringResource(R.string.tartarus_masque_diagnostics))
@@ -2829,7 +2830,7 @@ private fun TartarusFoxyTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 112.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
