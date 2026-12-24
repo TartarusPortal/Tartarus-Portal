@@ -705,7 +705,8 @@ open class MainActivity : HelperBaseComponentActivity() {
             )
         )
         val plan = TartarusMasque.attemptPlan(
-            operator, TartarusMasque.transportOf(transport), lastGood
+            operator, TartarusMasque.transportOf(transport), lastGood,
+            handshakeCountry = TartarusMasque.handshakeCountryOf(country) != null
         )
         LogUtil.w(
             AppConfig.TAG,

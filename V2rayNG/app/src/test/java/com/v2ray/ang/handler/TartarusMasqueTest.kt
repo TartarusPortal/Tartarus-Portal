@@ -188,5 +188,28 @@ class TartarusMasqueTest {
         assertTrue(
             TartarusMasque.Attempt("www.chess.com", TartarusMasque.Transport.H2) in plan
         )
+        assertTrue(
+            TartarusMasque.Attempt("chatgpt.com", TartarusMasque.Transport.H2) in plan
+        )
+    }
+
+    @Test
+    fun moreCountry_handshakeOnlyH3AndArgument() {
+        assertEquals("DE", TartarusMasque.handshakeCountryOf("de"))
+        assertNull(TartarusMasque.handshakeCountryOf("NL"))
+        val plan = TartarusMasque.attemptPlan(
+            TartarusMasque.Operator.MCI, TartarusMasque.Transport.AUTO,
+            handshakeCountry = true
+        )
+        assertTrue(plan.all { it.transport == TartarusMasque.Transport.H3 })
+        val profile = ProfileItem.create(EConfigType.AETHER).apply {
+            aetherProtocol = AetherProtocol.WG_OVER_MASQUE.type
+            aetherTransport = AetherTransport.HTTP3.type
+            aetherHandshakeVia = "DE"
+        }
+        val args = AetherCoreManager.buildArguments(profile, 1819)
+        assertEquals("DE", args[args.indexOf("--handshake-via") + 1])
+        profile.aetherTransport = AetherTransport.HTTP2.type
+        assertFalse("--handshake-via" in AetherCoreManager.buildArguments(profile, 1819))
     }
 }
