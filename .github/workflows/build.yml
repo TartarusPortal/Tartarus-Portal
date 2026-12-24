@@ -335,36 +335,36 @@ jobs:
         cp -r ${{ github.workspace }}/libs-psiphon/. ${{ github.workspace }}/V2rayNG/app/libs/
         cp -r ${{ github.workspace }}/libs-pt/. ${{ github.workspace }}/V2rayNG/app/libs/
 
-    # TartarusPortal: Aether 2.5.4 core, the version PattNG v2.4.7-P84
-    # ships (aether submodule pinned to the same commit, 84b2eb3c).
-    # Stage the official Android arm64 release binary from the
-    # patterniha fork as libaether.so (arm64 is the only ABI this
-    # build publishes), sha256-pinned; Psiphon/lyrebird keep the
-    # locally built ones. App-side Aether defaults are unchanged.
-    - name: Restore cached Aether 2.5.4 tarball
-      id: cache-aether254-restore
+    # TEST (foxy-test): Aether 2.5.0 core. The pinned submodule is the
+    # patterniha fork at v2.4.0; 2.5.0 (CluvexStudio, AGPL-3.0) makes
+    # gool exit through a NAT64 abroad (NL/GB/FI/US, --nat64) instead
+    # of a local exit. Stage the upstream official Android arm64
+    # binary as libaether.so (arm64 is the only published ABI),
+    # sha256-pinned; Psiphon/lyrebird keep the locally built ones.
+    - name: Restore cached Aether 2.5.0 tarball
+      id: cache-aether250-restore
       uses: actions/cache/restore@v6
       with:
         path: /tmp/aether-android-arm64.tar.gz
-        key: aether254-${{ runner.os }}-v2.5.4-6e39bf29d07fe5da
+        key: aether250-${{ runner.os }}-v2.5.0-24e5ada7cab528da
 
-    - name: Stage Aether 2.5.4 core (libaether.so, arm64)
+    - name: Stage Aether 2.5.0 core (libaether.so, arm64)
       run: |
         if [ ! -f /tmp/aether-android-arm64.tar.gz ]; then
           curl -fsSL -o /tmp/aether-android-arm64.tar.gz \
-            https://github.com/patterniha/Aether/releases/download/v2.5.4/aether-android-arm64.tar.gz
+            https://github.com/CluvexStudio/Aether/releases/download/v2.5.0/aether-android-arm64.tar.gz
         fi
-        echo "6e39bf29d07fe5da5424a0a3ce804a830989cc69badacb49c49b346dd1a7ee0a  /tmp/aether-android-arm64.tar.gz" | sha256sum -c -
-        mkdir -p /tmp/aether254 && tar -xzf /tmp/aether-android-arm64.tar.gz -C /tmp/aether254 aether
-        install -m 755 /tmp/aether254/aether V2rayNG/app/libs/arm64-v8a/libaether.so
+        echo "24e5ada7cab528da4c876c6686c3b67f3500a70e4a146139f18a620800c12c5f  /tmp/aether-android-arm64.tar.gz" | sha256sum -c -
+        mkdir -p /tmp/aether250 && tar -xzf /tmp/aether-android-arm64.tar.gz -C /tmp/aether250 aether
+        install -m 755 /tmp/aether250/aether V2rayNG/app/libs/arm64-v8a/libaether.so
         ls -l V2rayNG/app/libs/arm64-v8a/libaether.so
 
-    - name: Save Aether 2.5.4 tarball
-      if: steps.cache-aether254-restore.outputs.cache-hit != 'true'
+    - name: Save Aether 2.5.0 tarball
+      if: steps.cache-aether250-restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: /tmp/aether-android-arm64.tar.gz
-        key: aether254-${{ runner.os }}-v2.5.4-6e39bf29d07fe5da
+        key: aether250-${{ runner.os }}-v2.5.0-24e5ada7cab528da
 
     # Psiphon's client starts with the newest server list the build could fetch, so a fresh install has
     # servers before it can reach the list on its own; see fetch-psiphon-servers.sh.
@@ -385,7 +385,9 @@ jobs:
       uses: actions/cache/restore@v6
       with:
         path: /tmp/libv2ray-cache
-        key: libv2ray-${{ runner.os }}-v26.12.20-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
+        key: libv2ray-${{ runner.os }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
+        restore-keys: |
+          libv2ray-${{ runner.os }}-
 
     - name: Download libv2ray
       if: steps.cache-libv2ray-restore.outputs.cache-hit != 'true'
@@ -401,13 +403,33 @@ jobs:
       uses: actions/cache/save@v6
       with:
         path: /tmp/libv2ray-cache
-        key: libv2ray-${{ runner.os }}-v26.12.20-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
+        key: libv2ray-${{ runner.os }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
 
     - name: Stage libv2ray
       run: |
         mkdir -p V2rayNG/app/libs
         cp /tmp/libv2ray-cache/libv2ray.aar V2rayNG/app/libs/
         ls -l V2rayNG/app/libs/libv2ray.aar
+
+    # PRIVATE TEST ONLY (foxy-test): swap in mirage-sni libgojni if parent
+    # provided MIRAGE_LIBGOJNI_URL secret (private hosting) — never on my-releases.
+    - name: Stage mirage-sni core (private test)
+      if: github.ref == 'refs/heads/foxy-test'
+      env:
+        MIRAGE_LIBGOJNI_URL: ${{ secrets.MIRAGE_LIBGOJNI_URL }}
+      run: |
+        if [ -z "$MIRAGE_LIBGOJNI_URL" ]; then echo "no mirage core URL, skipping"; exit 0; fi
+        curl -fsSL -o /tmp/libgojni.so "$MIRAGE_LIBGOJNI_URL"
+        echo "635f8de860ad2a423aee571ecec26a11ad76a4adce312037557823d5bca4274e  /tmp/libgojni.so" | sha256sum -c -
+        python3 - <<'PY'
+        import zipfile, shutil
+        src='V2rayNG/app/libs/libv2ray.aar'; dst='/tmp/libv2ray.aar'
+        zin=zipfile.ZipFile(src); zout=zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED)
+        for i in zin.infolist():
+            data=open('/tmp/libgojni.so','rb').read() if i.filename=='jni/arm64-v8a/libgojni.so' else zin.read(i.filename)
+            zout.writestr(i, data)
+        zout.close(); shutil.move(dst, src); print('mirage libgojni staged')
+        PY
 
     - name: Setup Java
       uses: actions/setup-java@v6

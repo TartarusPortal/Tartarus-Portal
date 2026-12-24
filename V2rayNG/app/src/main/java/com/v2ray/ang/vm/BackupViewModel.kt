@@ -8,7 +8,6 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.WebDavConfig
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsChangeManager
-import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.handler.WebDavManager
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.ZipUtil
@@ -206,17 +205,6 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
     }
 
     private fun backupConfigurationToCache(cacheDir: File, appName: String): Pair<Boolean, String> {
-        // Tartarus Portal: MMKV.backupAllToDirectory copies EVERY store,
-        // including panel server configs and the license code. Refuse the
-        // backup while panel data is present instead of leaking it into a
-        // shareable zip; panel servers re-sync from the panel anyway.
-        val hasPanelData =
-            MmkvManager.decodeServerList(TartarusPanelSync.PANEL_GROUP_ID).isNotEmpty() ||
-                !MmkvManager.decodeTartarusLicenseCode().isNullOrBlank()
-        if (hasPanelData) {
-            LogUtil.e(AppConfig.TAG, "Backup refused: panel data must not leave the app")
-            return Pair(false, "")
-        }
         val dateFormatted = SimpleDateFormat(
             "yyyy-MM-dd-HH-mm-ss",
             Locale.getDefault()

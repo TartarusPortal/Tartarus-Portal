@@ -15,7 +15,7 @@
     <string name="tartarus_panel_refresh_failed">Could not refresh servers — showing saved servers</string>
     <string name="tartarus_custom_empty_hint">Tap + to add a server</string>
     <string name="tartarus_test_tcp">TCP Test</string>
-    <string name="tartarus_test">Real Delay</string>
+    <string name="tartarus_test">Test</string>
     <string name="tartarus_masque_soon">Masque coming soon</string>
     <string name="tartarus_openvpn_not_installed">OpenVPN engine is not included in this build yet</string>
     <string name="tartarus_openvpn_connecting">Connecting to %1$s…</string>
@@ -945,9 +945,4 @@
     <string name="tartarus_chain_no_server">FreeGate server has no address</string>
     <string name="tartarus_chain_transport_failed">Chain transport did not connect</string>
     <string name="tartarus_license_button">License</string>
-    <string name="tartarus_more_country">+ More Country</string>
-    <string name="tartarus_main_countries">Main countries</string>
-    <string name="tartarus_more_countries">More countries</string>
-    <string name="tartarus_more_country_h3_note">These countries work with H3.</string>
-    <string name="tartarus_softether_credit">FreeGate / SoftEther section entirely set up and developed by the Tartarus Portal team. SoftEther core (Apache-2.0).</string>
 </resources>

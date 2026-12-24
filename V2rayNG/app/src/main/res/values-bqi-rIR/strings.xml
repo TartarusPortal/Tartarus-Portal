@@ -15,7 +15,7 @@
     <string name="tartarus_panel_refresh_failed">Could not refresh servers — showing saved servers</string>
     <string name="tartarus_custom_empty_hint">Tap + to add a server</string>
     <string name="tartarus_test_tcp">TCP Test</string>
-    <string name="tartarus_test">Real Delay</string>
+    <string name="tartarus_test">Test</string>
     <string name="tartarus_masque_soon">Masque coming soon</string>
     <string name="tartarus_openvpn_not_installed">OpenVPN engine is not included in this build yet</string>
     <string name="tartarus_openvpn_connecting">Connecting to %1$s…</string>
@@ -946,9 +946,4 @@
     <string name="tartarus_chain_no_server">سرور FreeGate آدرس ندارد</string>
     <string name="tartarus_chain_transport_failed">مسیر زنجیره وصل نشد</string>
     <string name="tartarus_license_button">لایسنس</string>
-    <string name="tartarus_more_country">+ کشورهای بیشتر</string>
-    <string name="tartarus_main_countries">کشورهای اصلی</string>
-    <string name="tartarus_more_countries">کشورهای بیشتر</string>
-    <string name="tartarus_more_country_h3_note">این کشورها با H3 کار می‌کنند.</string>
-    <string name="tartarus_softether_credit">بخش FreeGate / SoftEther به‌طور کامل توسط تیم Tartarus Portal راه‌اندازی و توسعه داده شده است. هسته SoftEther (Apache-2.0).</string>
 </resources>

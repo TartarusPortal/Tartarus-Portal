@@ -140,11 +140,6 @@ object AngConfigManager {
     fun shareFullContent2Clipboard(context: Context, guid: String?): Int {
         try {
             if (guid == null) return -1
-            // Tartarus Portal: panel servers are never exportable, even
-            // through stock share paths that bypass the Servers tab UI.
-            if (MmkvManager.decodeServerConfig(guid)?.subscriptionId ==
-                TartarusPanelSync.PANEL_GROUP_ID
-            ) return -1
             val result = CoreConfigManager.getV2rayConfig(context, guid)
             if (result.status) {
                 Utils.setClipboard(context, result.content)
@@ -167,10 +162,6 @@ object AngConfigManager {
     private fun shareConfig(guid: String): String {
         try {
             val config = MmkvManager.decodeServerConfig(guid) ?: return ""
-            // Tartarus Portal: one central guard covers clipboard, QR and
-            // export-all for panel (Servers tab) configs. Custom configs
-            // the user added themselves remain shareable.
-            if (config.subscriptionId == TartarusPanelSync.PANEL_GROUP_ID) return ""
 
             return config.configType.protocolScheme + when (config.configType) {
                 EConfigType.VMESS -> VmessFmt.toUri(config)

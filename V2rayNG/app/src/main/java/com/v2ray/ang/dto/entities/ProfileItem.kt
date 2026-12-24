@@ -188,12 +188,6 @@ data class ProfileItem(
      * (aether 2.5.0+): NL, GB, FI, US or off; null means the core's own choice.
      */
     var aetherNat64: String? = null,
-
-    /**
-     * Tartarus TEST: Psiphon handshake country for Aether More Country, the core's
-     * --handshake-via <country> on H3; null means no handshake country is used.
-     */
-    var aetherHandshakeVia: String? = null,
 ) {
 
     companion object {

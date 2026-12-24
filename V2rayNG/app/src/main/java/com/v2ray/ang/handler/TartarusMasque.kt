@@ -89,14 +89,10 @@ object TartarusMasque {
         operator: Operator,
         preferred: Transport,
         lastGood: Attempt? = null,
-        maxAttempts: Int = 8,
-        handshakeCountry: Boolean = false
+        maxAttempts: Int = 8
     ): List<Attempt> {
-        // More Country handshake migration exists only on H3. The normal
-        // default remains first; operator fallbacks run only after it fails.
-        val transports = when {
-            handshakeCountry -> listOf(Transport.H3)
-            preferred == Transport.AUTO -> listOf(Transport.H3, Transport.H2)
+        val transports = when (preferred) {
+            Transport.AUTO -> listOf(Transport.H3, Transport.H2)
             else -> listOf(preferred)
         }
         var plan = sniOrder(operator).flatMap { sni ->
@@ -110,18 +106,10 @@ object TartarusMasque {
         // 2606:4700:103::1/::2, ports 8095/1701/4500/4443/8443/
         // 500/443) are the core scanner's domain; pinning an outer
         // peer here could break gool/NAT64, so they are not pinned.
-        if (operator == Operator.MCI && preferred == Transport.AUTO && !handshakeCountry) {
-            // Paterniha: Tehran H2 chess IPv6 and west/north H2 chatgpt are
-            // both known MCI fallbacks. Keep both inside the capped plan,
-            // after the unchanged H3-first default attempts.
-            val required = listOf(
-                Attempt("www.chess.com", Transport.H2),
-                Attempt("chatgpt.com", Transport.H2)
-            )
-            for (attempt in required) {
-                if (attempt !in plan && plan.isNotEmpty()) {
-                    plan = plan.dropLast(1) + attempt
-                }
+        if (operator == Operator.MCI && preferred == Transport.AUTO) {
+            val chessH2 = Attempt("www.chess.com", Transport.H2)
+            if (chessH2 !in plan && plan.isNotEmpty()) {
+                plan = plan.dropLast(1) + chessH2
             }
         }
         return if (lastGood != null && lastGood in plan) {
@@ -205,22 +193,6 @@ object TartarusMasque {
     /** NAT64 exit choices shown in the tab; null entry = core's choice. */
     val COUNTRIES: List<String?> = listOf(null, "NL", "GB", "FI", "US")
 
-    /** More Country choices: Psiphon handshake countries for H3. */
-    val MORE_COUNTRIES: List<Pair<String, String>> = listOf(
-        "DE" to "Germany", "FR" to "France", "CA" to "Canada",
-        "JP" to "Japan", "SG" to "Singapore", "CH" to "Switzerland",
-        "SE" to "Sweden", "AT" to "Austria", "IT" to "Italy",
-        "ES" to "Spain", "PL" to "Poland", "NO" to "Norway",
-        "DK" to "Denmark", "IE" to "Ireland", "BE" to "Belgium",
-        "CZ" to "Czechia", "HU" to "Hungary", "RO" to "Romania",
-        "BG" to "Bulgaria", "SK" to "Slovakia", "RS" to "Serbia"
-    )
-
-    internal fun handshakeCountryOf(country: String?): String? =
-        country?.trim()?.uppercase()?.takeIf { code ->
-            MORE_COUNTRIES.any { it.first == code }
-        }
-
     /** Carrier choices shown in the tab; AUTO resolves to H3. */
     enum class Transport { AUTO, H3, H2 }
 
@@ -258,14 +230,9 @@ object TartarusMasque {
         sni: String = MASQUE_SNI
     ): String {
         val nat64 = nat64Of(country)
-        val handshakeCountry = handshakeCountryOf(country)
         val carrier = aetherTransportOf(transport)
         val profile = ProfileItem.create(EConfigType.AETHER).apply {
-            remarks = when {
-                handshakeCountry != null -> "Masque (Aether · $handshakeCountry)"
-                nat64 != null -> "Masque (Aether gool · $nat64)"
-                else -> "Masque (Aether gool)"
-            }
+            remarks = if (nat64 == null) "Masque (Aether gool)" else "Masque (Aether gool · $nat64)"
             subscriptionId = AppConfig.DEFAULT_SUBSCRIPTION_ID
             aetherProtocol = AetherProtocol.WG_OVER_MASQUE.type
             aetherTransport = carrier.type
@@ -273,9 +240,6 @@ object TartarusMasque {
             // Fragmentation shapes the h2 ClientHello only; h3 ignores it.
             aetherFragment = carrier == AetherTransport.HTTP2
             aetherNat64 = nat64
-            aetherHandshakeVia = handshakeCountry?.takeIf {
-                carrier != AetherTransport.HTTP2
-            }
         }
         MmkvManager.encodeServerConfig(PROFILE_GUID, profile)
         MmkvManager.setSelectServer(PROFILE_GUID)
