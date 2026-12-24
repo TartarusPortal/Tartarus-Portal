@@ -1600,6 +1600,12 @@ private fun TartarusFreeGateTab(
                 )
             }
         }
+        // FreeGate credit footer: unlike the other tabs' credits, this
+        // one sits OUTSIDE the scroll area (shared by Auto and Manual),
+        // so it needs bottom padding that clears the floating status
+        // pill/FAB row (64dp FAB + 16dp bottom padding, in unscaled
+        // units; this tab renders at 0.82 compact scale). Without it
+        // the credit slides under the pill (Matin's 1.0.25 bug report).
         Text(
             text = stringResource(R.string.tartarus_softether_credit),
             color = TartarusMuted,
@@ -1607,7 +1613,7 @@ private fun TartarusFreeGateTab(
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp)
         )
     }
 }
