@@ -14,6 +14,8 @@ on:
       - my-releases
       # foxy-test: TEST-ONLY Foxy build, published to a DRAFT release.
       - foxy-test
+      # freegate-test: TEST-ONLY FreeGate build, DRAFT release only.
+      - freegate-test
 
 permissions:
   contents: read
@@ -385,9 +387,7 @@ jobs:
       uses: actions/cache/restore@v6
       with:
         path: /tmp/libv2ray-cache
-        key: libv2ray-${{ runner.os }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
-        restore-keys: |
-          libv2ray-${{ runner.os }}-
+        key: libv2ray-${{ runner.os }}-v26.12.25-e97ee50d84c14211e77f34575cdcb4b9eda3a44c
 
     - name: Download libv2ray
       if: steps.cache-libv2ray-restore.outputs.cache-hit != 'true'
@@ -403,7 +403,7 @@ jobs:
       uses: actions/cache/save@v6
       with:
         path: /tmp/libv2ray-cache
-        key: libv2ray-${{ runner.os }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
+        key: libv2ray-${{ runner.os }}-v26.12.25-e97ee50d84c14211e77f34575cdcb4b9eda3a44c
 
     - name: Stage libv2ray
       run: |
@@ -529,11 +529,11 @@ jobs:
       run: |
         VERSION=$(grep 'versionName' V2rayNG/app/build.gradle.kts | grep -oP '"\K[0-9]+\.[0-9]+\.[0-9]+' | tail -1)
         APK=$(ls V2rayNG/app/build/outputs/apk/*/release/*arm64-v8a*.apk | head -1)
-        if [ "${{ github.ref_name }}" = "foxy-test" ]; then
+        if [ "${{ github.ref_name }}" = "foxy-test" ] || [ "${{ github.ref_name }}" = "freegate-test" ]; then
           # TEST build: DRAFT release only, never public Releases.
-          TAG="v$VERSION-foxy-test"
+          TAG="v$VERSION-${{ github.ref_name }}"
           echo "Publishing $APK as DRAFT release $TAG"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Tartarus Portal $TAG (TEST)" --notes "Foxy test build (arm64-v8a). Not a public release."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Tartarus Portal $TAG (TEST)" --notes "FreeGate test build (arm64-v8a). Not a public release. Phone verdict required before publishing."
         else
           TAG="v$VERSION"
           echo "Publishing $APK as release $TAG"

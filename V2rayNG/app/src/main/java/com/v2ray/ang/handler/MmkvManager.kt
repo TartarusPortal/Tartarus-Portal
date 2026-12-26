@@ -61,6 +61,7 @@ object MmkvManager {
     private const val KEY_TARTARUS_DEVICE_ID = "TARTARUS_DEVICE_ID"
     private const val KEY_TARTARUS_SERVER_CATEGORIES = "TARTARUS_SERVER_CATEGORIES"
     private const val KEY_TARTARUS_STARRED_SERVERS = "TARTARUS_STARRED_SERVERS"
+    private const val KEY_TARTARUS_FREEGATE_STATE = "TARTARUS_FREEGATE_STATE"
 
     private val recoveryHandler = object : MMKVHandler {
         override fun onMMKVCRCCheckFail(mmapID: String) =
@@ -314,6 +315,15 @@ object MmkvManager {
 
     fun decodeTartarusStarredServers(): String? {
         return mainStorage.decodeString(KEY_TARTARUS_STARRED_SERVERS)
+    }
+
+    /** FreeGate favorites/history/profile/quarantine JSON (device-local). */
+    fun encodeTartarusFreeGateState(json: String): Boolean {
+        return mainStorage.encode(KEY_TARTARUS_FREEGATE_STATE, json)
+    }
+
+    fun decodeTartarusFreeGateState(): String? {
+        return mainStorage.decodeString(KEY_TARTARUS_FREEGATE_STATE)
     }
 
     /**

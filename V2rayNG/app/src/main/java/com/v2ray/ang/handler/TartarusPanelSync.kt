@@ -2,6 +2,7 @@ package com.v2ray.ang.handler
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.annotations.SerializedName
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.UrlContentRequest
 import com.v2ray.ang.dto.entities.SubscriptionItem
@@ -75,6 +76,7 @@ object TartarusPanelSync {
 
     /** Presence heartbeat (online-users count; 5-minute TTL panel-side). */
     const val PANEL_HEARTBEAT_URL = "https://tartarus.cv/api/heartbeat"
+    const val PANEL_FREEGATE_STATS_URL = "https://tartarus.cv/api/freegate/stats"
 
     /** The subscription group the panel-fetched premium servers live in. */
     const val PANEL_GROUP_ID = "tartarus-panel"
@@ -109,6 +111,16 @@ object TartarusPanelSync {
          * by this, never by ping. Null in older cached lists. */
         val speedMbps: Double? = null,
         val proto: String?,
+        val sessions: Int? = null,
+        val uptimeHours: Double? = null,
+        val operator: String? = null,
+        val source: String? = null,
+        val protocols: List<String> = listOf("ssl-vpn"),
+        val healthScore: Int? = null,
+        val tartarusNode: Boolean = false,
+        val hub: String? = null,
+        val username: String? = null,
+        val password: String? = null,
         /**
          * The server's .ovpn config, base64 (the panel's `ovpn_base64`).
          * Lite entries do not carry it; the OpenVPN engine fetches it on
@@ -116,6 +128,134 @@ object TartarusPanelSync {
          */
         val ovpnBase64: String? = null,
     )
+
+
+    /** Panel-controlled FreeGate engine settings (safe defaults).
+     * Accepts both the nested panel shape (sources/protocols/timeouts/
+     * dns/stats objects) and the earlier flat shape. */
+    data class FreeGateSettings(
+        val sources: Sources? = null,
+        val protocols: Protocols? = null,
+        val timeouts: Timeouts? = null,
+        @SerializedName(value = "dns", alternate = ["dns_config"]) val dns_config: DnsConfig? = null,
+        val stats: Stats? = null,
+        val tartarus_node: TartarusNode? = null,
+        val csv_enabled: Boolean? = null,
+        val web_enabled: Boolean? = null,
+        val tartarus_node_enabled: Boolean? = null,
+        val min_score: Int? = null,
+        val min_health_score: Int? = null,
+        val max_per_country: Int? = null,
+        val country_priority: List<String>? = null,
+        val blacklist: List<String>? = null,
+        val whitelist: List<String>? = null,
+        val quarantine: List<JsonObject>? = null,
+        val allowed_ports: List<Int>? = null,
+        val blocked_ports: List<Int>? = null,
+        val preferred_ports: List<Int>? = null,
+        val connect_timeout_ms: Int? = null,
+        val health_timeout_ms: Int? = null,
+        val max_attempts: Int? = null,
+        val mtu: Int? = null,
+        val secondary_dns: String? = null,
+        val ssl_vpn_enabled: Boolean? = null,
+        val sstp_enabled: Boolean? = null,
+        val l2tp_enabled: Boolean? = null,
+        val openvpn_enabled: Boolean? = null,
+        val wireguard_enabled: Boolean? = null,
+        val dns_icmp_enabled: Boolean? = null,
+        val stats_enabled: Boolean? = null,
+    ) {
+        data class Sources(val csv: Boolean? = null, val web: Boolean? = null)
+        data class Protocols(
+            val softether_tcp: Boolean? = null,
+            val openvpn_tcp: Boolean? = null,
+            val openvpn_udp: Boolean? = null,
+            val sstp: Boolean? = null,
+        )
+        data class Timeouts(
+            val connect_ms: Int? = null,
+            val handshake_ms: Int? = null,
+            val probe_ms: Int? = null,
+            val health_ms: Int? = null,
+        )
+        data class DnsConfig(val mode: String? = null, val servers: List<String>? = null)
+        data class Stats(val enabled: Boolean? = null, val sample_rate: Double? = null)
+        data class TartarusNode(
+            val enabled: Boolean? = null,
+            val host: String? = null,
+            val port: Int? = null,
+            val hub: String? = null,
+            val username: String? = null,
+            val password: String? = null,
+            val country: String? = null,
+            val country_code: String? = null,
+            val name: String? = null,
+        )
+        val csvEnabled get() = (sources?.csv ?: csv_enabled) != false
+        val webEnabled get() = (sources?.web ?: web_enabled) != false
+        val tartarusNodeEnabled get() = tartarus_node?.enabled == true || tartarus_node_enabled == true
+        val minScore get() = (min_health_score ?: 0).coerceIn(0, 100)
+        val minFeedScore get() = (min_score ?: 0).coerceAtLeast(0)
+        val maxPerCountry get() = when (val v = max_per_country ?: 0) {
+            0 -> 100
+            else -> v.coerceIn(1, 100)
+        }
+        val countryPriority get() = country_priority.orEmpty().map { it.trim().uppercase() }.filter { it.length == 2 }
+        val blacklistSet get() = blacklist.orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val whitelistSet get() = whitelist.orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val quarantineSet get(): Set<String> {
+            val now = System.currentTimeMillis()
+            return quarantine.orEmpty().mapNotNull { item ->
+                val until = runCatching { item.get("until")?.takeIf { it.isJsonPrimitive }?.asLong }.getOrNull()
+                if (until != null && until <= now) null
+                else item.getString("value")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            }.toSet()
+        }
+        val allowedPorts get() = allowed_ports.orEmpty().filter { it in 1..65535 }.toSet()
+        val blockedPorts get() = blocked_ports.orEmpty().filter { it in 1..65535 }.toSet()
+        val preferredPorts get() = preferred_ports.orEmpty().filter { it in 1..65535 }
+        val connectTimeoutMs get() = (connect_timeout_ms ?: timeouts?.connect_ms ?: timeouts?.handshake_ms ?: 25_000).coerceIn(5_000, 45_000)
+        val healthTimeoutMs get() = (health_timeout_ms ?: timeouts?.health_ms ?: 8_000).coerceIn(2_000, 20_000)
+        val maxAttempts get() = (max_attempts ?: 8).coerceIn(1, 20)
+        val safeMtu get() = (mtu ?: 1300).coerceIn(1100, 1500)
+        val safeDns get() = dns_config?.servers?.firstOrNull()?.trim()?.takeIf { it.matches(Regex("[0-9a-fA-F:.]+")) } ?: "8.8.8.8"
+        val safeSecondaryDns get() = (dns_config?.servers?.getOrNull(1) ?: secondary_dns)?.trim()?.takeIf { it.matches(Regex("[0-9a-fA-F:.]+")) } ?: "8.8.4.4"
+        val sslVpnEnabled get() = (protocols?.softether_tcp ?: ssl_vpn_enabled) != false
+        val sstpEnabled get() = protocols?.sstp == true || sstp_enabled == true
+        val openVpnEnabled get() = protocols?.openvpn_tcp == true || protocols?.openvpn_udp == true || openvpn_enabled == true
+        val statsEnabled get() = (stats?.enabled ?: stats_enabled) == true
+
+        /** Experimental Tartarus node as a FreeServer, only when the
+         * panel enabled it and supplied complete connection fields. */
+        fun tartarusNodeServer(): FreeServer? {
+            val node = tartarus_node ?: return null
+            if (!tartarusNodeEnabled) return null
+            val host = node.host?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val hub = node.hub?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val user = node.username?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val pass = node.password?.takeIf { it.isNotEmpty() } ?: return null
+            return FreeServer(
+                id = "tartarus-node",
+                host = host,
+                port = (node.port ?: 8443).coerceIn(1, 65535),
+                name = node.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Tartarus Node",
+                country = node.country?.trim()?.takeIf { it.isNotEmpty() } ?: "United States",
+                countryCode = node.country_code?.trim()?.uppercase()?.takeIf { it.length == 2 } ?: "US",
+                ping = null,
+                score = null,
+                speedMbps = null,
+                proto = "softether",
+                source = "tartarus",
+                protocols = if (sstpEnabled) listOf("ssl-vpn", "sstp") else listOf("ssl-vpn"),
+                healthScore = 90,
+                tartarusNode = true,
+                hub = hub,
+                username = user,
+                password = pass,
+            )
+        }
+    }
 
     /**
      * App remote-config, as the admin panel serves it in /api/config-lite
@@ -151,12 +291,14 @@ object TartarusPanelSync {
          */
         val show_freegate: Boolean? = null,
         val show_masque: Boolean? = null,
+        val freegate: FreeGateSettings? = null,
     ) {
         /** FreeGate tab visible unless the panel explicitly hid it. */
         val showFreeGate: Boolean get() = show_freegate != false
 
         /** Masque tab visible unless the panel explicitly hid it. */
         val showMasque: Boolean get() = show_masque != false
+        val freeGateSettings: FreeGateSettings get() = freegate ?: FreeGateSettings()
 
         /** Normalized update mode: off, optional or forced. */
         val updateMode: String
@@ -219,6 +361,7 @@ object TartarusPanelSync {
         var vpngate_all: List<JsonObject>? = null
         var premium: List<JsonObject>? = null
         var app_config: TartarusAppConfig? = null
+        var freegate: FreeGateSettings? = null
     }
 
     /**
@@ -329,7 +472,10 @@ object TartarusPanelSync {
             // App remote-config: cache it so Settings can use the panel's
             // links offline and without an app update. Only overwrite when
             // the panel sent one; an absent block leaves the last value.
-            config.app_config?.let {
+            val mergedAppConfig = config.app_config?.let { app ->
+                if (app.freegate == null && config.freegate != null) app.copy(freegate = config.freegate) else app
+            } ?: config.freegate?.let { TartarusAppConfig(freegate = it) }
+            mergedAppConfig?.let {
                 MmkvManager.encodeTartarusAppConfig(JsonUtil.toJson(it))
             }
 
@@ -339,7 +485,7 @@ object TartarusPanelSync {
             _status.value = PanelStatus(
                 license = license,
                 onlineUsers = config.online_users,
-                appConfig = config.app_config?.let { normalizeAppConfig(it) }
+                appConfig = mergedAppConfig?.let { normalizeAppConfig(it) }
                     ?: _status.value.appConfig,
                 serverCategories = serverCategories,
                 starredServers = starredServers,
@@ -407,8 +553,10 @@ object TartarusPanelSync {
 
     /** The free servers cached on device (from the last successful fetch). */
     fun cachedFreeServers(): List<FreeServer> {
-        val json = MmkvManager.decodeTartarusFreeServers() ?: return emptyList()
-        return parseFreeServers(json)
+        val json = MmkvManager.decodeTartarusFreeServers()
+        val servers = if (json == null) emptyList() else parseFreeServers(json)
+        val node = cachedAppConfig().freeGateSettings.tartarusNodeServer()
+        return if (node == null) servers else listOf(node) + servers.filter { it.id != node.id }
     }
 
     /**
@@ -637,6 +785,34 @@ object TartarusPanelSync {
      * do not carry it. Blocking network — call off the main thread.
      * Null on any failure. Internal parse helper below for unit tests.
      */
+
+    /** Anonymous aggregate FreeGate outcome; no device/IP/server identity. */
+    fun sendFreeGateStats(countryCode: String, protocol: String, success: Boolean, reason: String?, latencyMs: Long?, networkType: String) {
+        try {
+            val body = JsonObject().apply {
+                addProperty("country_code", countryCode.uppercase().take(2))
+                addProperty("protocol", protocol.lowercase().take(24))
+                addProperty("success", success)
+                addProperty("reason", reason?.take(48) ?: "")
+                addProperty("latency_bucket", when {
+                    latencyMs == null -> "unknown"
+                    latencyMs <= 250 -> "0-250"
+                    latencyMs <= 1000 -> "251-1000"
+                    latencyMs <= 5000 -> "1001-5000"
+                    else -> "5000+"
+                })
+                addProperty("network_type", networkType.substringBefore(':').take(16))
+                addProperty("app_version", com.v2ray.ang.BuildConfig.VERSION_NAME)
+            }
+            val client = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build()
+            val request = Request.Builder().url(PANEL_FREEGATE_STATS_URL)
+                .post(JsonUtil.toJson(body).toRequestBody("application/json".toMediaType())).build()
+            client.newCall(request).execute().close()
+        } catch (e: Exception) {
+            LogUtil.d(AppConfig.TAG, "FreeGate stats send failed: ${e.message}")
+        }
+    }
+
     fun fetchOvpnBase64(serverId: String): String? {
         return try {
             val body = HttpUtil.getUrlContent(
@@ -686,6 +862,16 @@ object TartarusPanelSync {
                     obj.get("speed_mbps")?.takeIf { it.isJsonPrimitive }?.asDouble
                 }.getOrNull()?.takeIf { it > 0 },
                 proto = obj.getString("ovpn_proto"),
+                sessions = obj.getInt("sessions") ?: obj.getInt("num_sessions"),
+                uptimeHours = runCatching { obj.get("uptime_hours")?.takeIf { it.isJsonPrimitive }?.asDouble }.getOrNull(),
+                operator = obj.getString("operator"),
+                source = obj.getString("source"),
+                protocols = obj.getStringArray("protocols")?.map { it.lowercase() }?.ifEmpty { null } ?: listOf("ssl-vpn"),
+                healthScore = obj.getInt("health_score"),
+                tartarusNode = runCatching { obj.get("tartarus_node")?.asBoolean == true }.getOrDefault(false),
+                hub = obj.getString("hub"),
+                username = obj.getString("username"),
+                password = obj.getString("password"),
                 ovpnBase64 = obj.getString("ovpn_base64"),
             )
         }

@@ -179,4 +179,34 @@ class TartarusFreeGateTest {
         assertEquals(1, countries.first { it.countryCode == "JP" }.count)
         assertEquals(1, countries.first { it.countryCode == "KR" }.count)
     }
+
+    @Test
+    fun smartCandidatesUseHealthHistoryAndQuarantine() {
+        val good = freeServer("good", "Good", "Japan", "JP", ping = 100, speedMbps = 200.0)
+        val bad = freeServer("bad", "Bad", "Japan", "JP", ping = 50, speedMbps = 900.0)
+        val state = TartarusFreeGateStore.State(
+            attempts = listOf(
+                TartarusFreeGateStore.Attempt("good", "cellular:test", true, 1),
+                TartarusFreeGateStore.Attempt("bad", "cellular:test", false, 2),
+            ),
+            quarantineUntil = mapOf("bad" to Long.MAX_VALUE),
+        )
+        val result = TartarusFreeGate.smartCandidates(
+            listOf(bad, good), "JP", profile = TartarusFreeGate.AutoProfile.STABLE,
+            state = state, networkKey = "cellular:test", nowMs = 10,
+        )
+        assertEquals(listOf("good"), result.map { it.server.id })
+        assertTrue(result.single().reason.contains("worked on this network"))
+    }
+
+    @Test
+    fun smartCandidatesRespectPanelBlacklistPortsAndMinScore() {
+        val a = freeServer("a", "A", "Sweden", "SE", ping = 100, speedMbps = 100.0)
+        val b = freeServer("b", "B", "Sweden", "SE", ping = 100, speedMbps = 100.0)
+        val settings = TartarusPanelSync.FreeGateSettings(
+            blacklist = listOf("a"), allowed_ports = listOf(443), min_score = 0,
+        )
+        val result = TartarusFreeGate.smartCandidates(listOf(a, b), "SE", settings = settings)
+        assertEquals(listOf("b"), result.map { it.server.id })
+    }
 }

@@ -2,6 +2,8 @@ package com.v2ray.ang.ui.mobile.main
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -26,6 +28,7 @@ import com.v2ray.ang.handler.TartarusChain
 import com.v2ray.ang.handler.TartarusFoxy
 import com.v2ray.ang.handler.TartarusFreeGate
 import com.v2ray.ang.handler.TartarusFreeGateAuto
+import com.v2ray.ang.handler.TartarusFreeGateStore
 import com.v2ray.ang.handler.TartarusMasque
 import com.v2ray.ang.handler.TartarusOpenVpn
 import com.v2ray.ang.handler.TartarusPanelSync
@@ -63,6 +66,7 @@ import com.v2ray.ang.vm.MainViewModel
 import vn.unlimit.softether.SoftEtherVpnService
 import androidx.lifecycle.lifecycleScope
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -386,22 +390,30 @@ open class MainActivity : HelperBaseComponentActivity() {
                         .firstOrNull { it.countryCode.equals(code, ignoreCase = true) }
                         ?.country ?: code
                 } ?: "Auto"
-                TartarusFreeGateAuto.add("Selecting fastest server ($where, by speed)...")
-                val candidates = TartarusFreeGate.autoCandidates(
+                val settings = TartarusPanelSync.status.value.appConfig.freeGateSettings
+                val profile = runCatching { TartarusFreeGate.AutoProfile.valueOf(TartarusFreeGateStore.state.value.profile.uppercase()) }.getOrDefault(TartarusFreeGate.AutoProfile.STABLE)
+                val networkKey = freeGateNetworkKey()
+                TartarusFreeGateAuto.add("Selecting best server ($where, ${profile.name.lowercase().replace('_', ' ')})...")
+                val candidates = TartarusFreeGate.smartCandidates(
                     mainViewModel.freeServers.value,
                     countryCode,
                     mainViewModel.freeServerDevicePing.value,
+                    profile,
+                    settings,
+                    TartarusFreeGateStore.state.value,
+                    networkKey,
                 )
                 if (candidates.isEmpty()) {
                     TartarusFreeGateAuto.add("Failed: no available servers — tap Refresh")
                     return@launch
                 }
                 var attempts = 0
-                for (server in candidates) {
+                for (scored in candidates) {
+                    val server = scored.server
                     ensureActive()
-                    if (attempts >= 8) break
+                    if (attempts >= settings.maxAttempts) break
                     // Dead check: unreachable host = skip, no attempt spent.
-                    val alive = TartarusPanelSync.measureFreeServerPing(server, 2500)
+                    val alive = TartarusPanelSync.measureFreeServerPing(server, minOf(2500, settings.connectTimeoutMs))
                     ensureActive()
                     if (alive == null) {
                         TartarusFreeGateAuto.add("✕ ${server.name} unreachable — skipping")
@@ -411,9 +423,10 @@ open class MainActivity : HelperBaseComponentActivity() {
                     mainViewModel.selectFreeServer(server.id)
                     val speed = server.speedMbps?.let { " • ${"%.0f".format(it)} Mbps" } ?: ""
                     TartarusFreeGateAuto.add(
-                        "Connecting to SoftEther • ${server.name} (${server.country})$speed"
+                        "Connecting to SoftEther • ${server.name} (${server.country})$speed • health ${scored.score}/100"
                     )
-                    if (!TartarusSoftEther.connect(this@MainActivity, server)) {
+                    TartarusFreeGateAuto.add("Why: ${scored.reason}")
+                    if (!TartarusSoftEther.connect(this@MainActivity, server, settings = settings)) {
                         TartarusFreeGateAuto.add("✕ ${server.name} could not start — trying next server...")
                         continue
                     }
@@ -421,7 +434,7 @@ open class MainActivity : HelperBaseComponentActivity() {
                     var connected = false
                     var failed = false
                     val seenStages = mutableSetOf<String>()
-                    val deadline = System.currentTimeMillis() + 35_000
+                    val deadline = System.currentTimeMillis() + settings.connectTimeoutMs + 5_000L
                     while (System.currentTimeMillis() < deadline) {
                         ensureActive()
                         when (val state = TartarusSoftEther.state.value) {
@@ -449,6 +462,7 @@ open class MainActivity : HelperBaseComponentActivity() {
                         delay(300)
                     }
                     if (!connected) {
+                        recordFreeGateAttempt(server, networkKey, false, alive, if (failed) "handshake" else "timeout")
                         TartarusFreeGateAuto.add(
                             if (failed) "✕ ${server.name} failed — trying next server..."
                             else "✕ ${server.name} timed out — trying next server..."
@@ -461,13 +475,17 @@ open class MainActivity : HelperBaseComponentActivity() {
                         TartarusFreeGateAuto.add("Establishing tunnel...")
                     }
                     TartarusFreeGateAuto.add("Checking real traffic...")
-                    val trafficOk = withContext(Dispatchers.IO) { checkRealTraffic() }
+                    val health = withContext(Dispatchers.IO) { checkFreeGateHealth(settings.healthTimeoutMs) }
+                    val trafficOk = health.ok
                     ensureActive()
                     if (trafficOk) {
+                        recordFreeGateAttempt(server, networkKey, true, health.latencyMs)
+                        TartarusFreeGateAuto.add("Health OK • DNS ${health.dnsMs}ms • download ${health.downloadMs}ms • upload ${health.uploadMs}ms")
                         TartarusFreeGateAuto.add("Connected • ${server.name} (${server.country})")
                         return@launch
                     }
-                    TartarusFreeGateAuto.add("✕ ${server.name} connected but no traffic — trying next server...")
+                    recordFreeGateAttempt(server, networkKey, false, health.latencyMs, health.reason)
+                    TartarusFreeGateAuto.add("✕ ${server.name} ${health.reason} — trying next server...")
                     TartarusSoftEther.disconnect(this@MainActivity)
                     delay(800)
                 }
@@ -478,26 +496,118 @@ open class MainActivity : HelperBaseComponentActivity() {
         }
     }
 
-    /** Real-traffic gate: an HTTPS 204 through the tunnel. */
-    private fun checkRealTraffic(): Boolean {
-        for (endpoint in listOf(
-            "https://www.gstatic.com/generate_204",
-            "https://cp.cloudflare.com/generate_204",
-        )) {
+    private data class FreeGateHealth(
+        val ok: Boolean,
+        val dnsMs: Long = -1,
+        val downloadMs: Long = -1,
+        val uploadMs: Long = -1,
+        val latencyMs: Long? = null,
+        val reason: String = "connected but no traffic",
+    )
+
+    private fun freeGateNetworkKey(): String {
+        return try {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+            val transport = when {
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cellular"
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "ethernet"
+                else -> "other"
+            }
+            val operator = if (transport == "cellular") {
+                getSystemService(TelephonyManager::class.java)?.networkOperatorName?.trim()?.lowercase().orEmpty()
+            } else ""
+            listOf(transport, operator).filter { it.isNotEmpty() }.joinToString(":")
+        } catch (_: Exception) { "unknown" }
+    }
+
+    /** Real health gate: DNS + HTTPS download + HTTPS upload through tunnel. */
+    private fun checkFreeGateHealth(timeoutMs: Int): FreeGateHealth {
+        val started = System.currentTimeMillis()
+        var dnsMs = -1L
+        try {
+            val t = System.currentTimeMillis()
+            InetAddress.getByName("cp.cloudflare.com")
+            dnsMs = System.currentTimeMillis() - t
+        } catch (e: Exception) {
+            LogUtil.d(AppConfig.TAG, "FreeGate health DNS failed: ${e.message}")
+            return FreeGateHealth(false, reason = "DNS failed")
+        }
+        var downloadMs = -1L
+        for (endpoint in listOf("https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204")) {
             try {
+                val t = System.currentTimeMillis()
                 val conn = URL(endpoint).openConnection() as HttpURLConnection
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
+                conn.connectTimeout = timeoutMs
+                conn.readTimeout = timeoutMs
                 conn.instanceFollowRedirects = false
                 conn.setRequestProperty("User-Agent", "TartarusPortal")
                 val code = conn.responseCode
                 conn.disconnect()
-                if (code == 204 || code == 200) return true
+                if (code == 204 || code == 200) { downloadMs = System.currentTimeMillis() - t; break }
             } catch (e: Exception) {
-                LogUtil.d(AppConfig.TAG, "FreeGate auto traffic check failed: ${e.message}")
+                LogUtil.d(AppConfig.TAG, "FreeGate health download failed: ${e.message}")
             }
         }
-        return false
+        if (downloadMs < 0) return FreeGateHealth(false, dnsMs = dnsMs, reason = "connected but no download traffic")
+        var uploadMs = -1L
+        try {
+            val t = System.currentTimeMillis()
+            val conn = URL("https://cp.cloudflare.com/generate_204").openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", "TartarusPortal")
+            conn.setRequestProperty("Content-Type", "application/octet-stream")
+            conn.outputStream.use { it.write(ByteArray(8192)) }
+            val code = conn.responseCode
+            conn.disconnect()
+            if (code in 200..499) uploadMs = System.currentTimeMillis() - t
+        } catch (e: Exception) {
+            LogUtil.d(AppConfig.TAG, "FreeGate health upload failed: ${e.message}")
+        }
+        if (uploadMs < 0) return FreeGateHealth(false, dnsMs, downloadMs, reason = "connected but upload failed")
+        return FreeGateHealth(true, dnsMs, downloadMs, uploadMs, System.currentTimeMillis() - started, "healthy")
+    }
+
+
+
+    private fun recordFreeGateAttempt(server: TartarusPanelSync.FreeServer, networkKey: String, success: Boolean, latencyMs: Long? = null, reason: String? = null) {
+        TartarusFreeGateStore.record(server.id, networkKey, success, latencyMs, reason)
+        val settings = TartarusPanelSync.status.value.appConfig.freeGateSettings
+        if (settings.statsEnabled) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                TartarusPanelSync.sendFreeGateStats(server.countryCode, server.protocols.firstOrNull() ?: "ssl-vpn", success, reason, latencyMs, networkKey)
+            }
+        }
+    }
+
+    private fun verifyManualFreeGate(server: TartarusPanelSync.FreeServer, settings: TartarusPanelSync.FreeGateSettings) {
+        lifecycleScope.launch {
+            val deadline = System.currentTimeMillis() + settings.connectTimeoutMs + 5_000L
+            while (System.currentTimeMillis() < deadline) {
+                when (TartarusSoftEther.state.value) {
+                    is TartarusSoftEther.SoftEtherState.Connected -> {
+                        val health = withContext(Dispatchers.IO) { checkFreeGateHealth(settings.healthTimeoutMs) }
+                        recordFreeGateAttempt(server, freeGateNetworkKey(), health.ok, health.latencyMs, if (health.ok) null else health.reason)
+                        if (!health.ok) {
+                            TartarusFreeGateAuto.add("✕ ${server.name} ${health.reason}")
+                            TartarusSoftEther.disconnect(this@MainActivity)
+                            toast(health.reason)
+                        }
+                        return@launch
+                    }
+                    is TartarusSoftEther.SoftEtherState.Failed -> {
+                        recordFreeGateAttempt(server, freeGateNetworkKey(), false, reason = "handshake")
+                        return@launch
+                    }
+                    else -> delay(300)
+                }
+            }
+        }
     }
 
     private fun startFreeGateVpn() {
@@ -508,7 +618,10 @@ open class MainActivity : HelperBaseComponentActivity() {
         SoftEtherVpnService.notificationTargetActivity = MainActivity::class.java
         // CHAIN: resuming after the VPN-permission dialog dials the
         // forwarder, not the FreeGate host directly.
-        TartarusSoftEther.connect(this, server, chainPort = pendingChainPort)
+        val settings = TartarusPanelSync.status.value.appConfig.freeGateSettings
+        if (TartarusSoftEther.connect(this, server, chainPort = pendingChainPort, settings = settings)) {
+            verifyManualFreeGate(server, settings)
+        }
         pendingChainPort = null
     }
 

@@ -114,6 +114,7 @@ import com.v2ray.ang.handler.TartarusChain
 import com.v2ray.ang.handler.TartarusDiagnostics
 import com.v2ray.ang.handler.TartarusFreeGate
 import com.v2ray.ang.handler.TartarusFreeGateAuto
+import com.v2ray.ang.handler.TartarusFreeGateStore
 import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
 import com.v2ray.ang.handler.TartarusFoxy
 import com.v2ray.ang.handler.TartarusInAppUpdate
@@ -1570,8 +1571,12 @@ private fun TartarusFreeGateAutoTab(
         TartarusFreeGate.autoCountries(freeServers, devicePing)
     }
     val totalAvailable = countries.sumOf { it.count }
-    val fastest = remember(freeServers, devicePing, autoCountry) {
-        TartarusFreeGate.autoCandidates(freeServers, autoCountry, devicePing).firstOrNull()
+    val freeGateState by TartarusFreeGateStore.state.collectAsStateWithLifecycle()
+    val profile = remember(freeGateState.profile) {
+        runCatching { TartarusFreeGate.AutoProfile.valueOf(freeGateState.profile.uppercase()) }.getOrDefault(TartarusFreeGate.AutoProfile.STABLE)
+    }
+    val recommended = remember(freeServers, devicePing, autoCountry, profile, freeGateState) {
+        TartarusFreeGate.smartCandidates(freeServers, autoCountry, devicePing, profile, state = freeGateState).firstOrNull()
     }
     val autoLog by TartarusFreeGateAuto.log.collectAsStateWithLifecycle()
     val autoRunning by TartarusFreeGateAuto.running.collectAsStateWithLifecycle()
@@ -1586,6 +1591,27 @@ private fun TartarusFreeGateAutoTab(
             .verticalScroll(rememberScrollState())
             .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 88.dp)
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                TartarusFreeGate.AutoProfile.STABLE to "Stable",
+                TartarusFreeGate.AutoProfile.FAST to "Fastest",
+                TartarusFreeGate.AutoProfile.LOW_PING to "Low ping",
+                TartarusFreeGate.AutoProfile.LAST_SUCCESS to "Last success",
+            ).forEach { (item, label) ->
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(if (profile == item) TartarusNavy else TartarusSurface)
+                        .border(1.dp, if (profile == item) TartarusNavy else TartarusDivider, RoundedCornerShape(16.dp))
+                        .clickable { TartarusFreeGateStore.setProfile(item.name.lowercase()) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(label, color = if (profile == item) Color.White else TartarusInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         Text(
             text = stringResource(R.string.tartarus_freegate_auto_hint),
             color = TartarusMuted,
@@ -1675,10 +1701,12 @@ private fun TartarusFreeGateAutoTab(
                     repeat(3 - chunk.size) { Spacer(modifier = Modifier.weight(1f)) }
                 }
             }
-            fastest?.let { server ->
+            recommended?.let { scored ->
+                val server = scored.server
                 Text(
-                    text = "Fastest: ${server.name}" +
-                        (server.speedMbps?.let { " • ${"%.0f".format(it)} Mbps" } ?: ""),
+                    text = "Recommended: ${server.name} • health ${scored.score}/100" +
+                        (server.speedMbps?.let { " • ${"%.0f".format(it)} Mbps" } ?: "") +
+                        "\n${scored.reason}",
                     color = TartarusMuted,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
@@ -1770,9 +1798,21 @@ private fun TartarusFreeGateManualTab(
     // -1 = all regions; otherwise the FreeGateRegion ordinal.
     var regionOrdinal by rememberSaveable { mutableIntStateOf(-1) }
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var sortOrdinal by rememberSaveable { mutableIntStateOf(0) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var recentOnly by rememberSaveable { mutableStateOf(false) }
+    val freeGateState by TartarusFreeGateStore.state.collectAsStateWithLifecycle()
     val region = FreeGateRegion.entries.getOrNull(regionOrdinal)
-    val groups = remember(freeServers, query, region) {
-        TartarusFreeGate.groupFreeServers(freeServers, query, region)
+    val visibleServers = remember(freeServers, favoritesOnly, recentOnly, freeGateState) {
+        val recent = TartarusFreeGateStore.recentIds(20).toSet()
+        freeServers.filter { (!favoritesOnly || it.id in freeGateState.favorites) && (!recentOnly || it.id in recent) }
+    }
+    val groups = remember(visibleServers, query, region, sortOrdinal, devicePing, freeGateState) {
+        TartarusFreeGate.groupFreeServers(
+            visibleServers, query, region,
+            TartarusFreeGate.SortMode.entries.getOrElse(sortOrdinal) { TartarusFreeGate.SortMode.RECOMMENDED },
+            devicePing, freeGateState.attempts, freeGateState.favorites,
+        )
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1822,6 +1862,31 @@ private fun TartarusFreeGateManualTab(
                     selected = region == entry,
                     onClick = { regionOrdinal = entry.ordinal }
                 )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("Recommended", "Speed", "Ping", "Stability", "Less crowded").forEachIndexed { index, label ->
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(if (sortOrdinal == index) TartarusNavy else TartarusSurface)
+                        .border(1.dp, if (sortOrdinal == index) TartarusNavy else TartarusDivider, RoundedCornerShape(16.dp))
+                        .clickable { sortOrdinal = index }
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                ) { Text(label, color = if (sortOrdinal == index) Color.White else TartarusInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            }
+            listOf("★ Favorites" to favoritesOnly, "Recent" to recentOnly).forEach { (label, selected) ->
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) TartarusSelectedBg else TartarusSurface)
+                        .border(1.dp, if (selected) Color(0xFFE8B33D) else TartarusDivider, RoundedCornerShape(16.dp))
+                        .clickable { if (label.startsWith("★")) favoritesOnly = !favoritesOnly else recentOnly = !recentOnly }
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                ) { Text(label, color = TartarusInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
 
@@ -1925,6 +1990,9 @@ private fun TartarusFreeGateManualTab(
                             server = server,
                             isSelected = server.id == selectedId,
                             devicePingMs = devicePing[server.id],
+                            isFavorite = server.id in freeGateState.favorites,
+                            healthScore = TartarusFreeGate.healthScore(server, devicePing, freeGateState.attempts, favorite = server.id in freeGateState.favorites).score,
+                            onToggleFavorite = { TartarusFreeGateStore.toggleFavorite(server.id) },
                             onSelect = onSelect
                         )
                     }
@@ -3534,6 +3602,12 @@ private fun TartarusServerRow(
                     )
                 }
             }
+            Text(
+                text = if (isFavorite) "★" else "☆",
+                color = if (isFavorite) Color(0xFFE8B33D) else TartarusMuted,
+                fontSize = 20.sp,
+                modifier = Modifier.clickable(onClick = onToggleFavorite).padding(horizontal = 6.dp, vertical = 4.dp)
+            )
             if (isSelected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_fab_check),
@@ -3563,6 +3637,9 @@ private fun TartarusFreeServerRow(
     server: TartarusPanelSync.FreeServer,
     isSelected: Boolean,
     devicePingMs: Long?,
+    isFavorite: Boolean = false,
+    healthScore: Int? = null,
+    onToggleFavorite: () -> Unit = {},
     onSelect: (String) -> Unit
 ) {
     // Device-measured ping wins over the panel ping: the panel's value
@@ -3574,10 +3651,7 @@ private fun TartarusFreeServerRow(
     val scoreText = server.score?.let {
         stringResource(R.string.tartarus_freegate_score, it)
     }.orEmpty()
-    val transport = listOfNotNull(
-        "OpenVPN",
-        server.proto?.takeIf { it.isNotBlank() }
-    ).joinToString(" ")
+    val transport = (server.protocols.ifEmpty { listOf("ssl-vpn") }).joinToString("/") { it.uppercase() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -3608,6 +3682,9 @@ private fun TartarusFreeServerRow(
                     text = listOfNotNull(
                         server.country.takeIf { it.isNotBlank() },
                         transport,
+                        healthScore?.let { "health $it/100" },
+                        server.sessions?.let { "$it users" },
+                        if (server.tartarusNode) "Tartarus" else null,
                         scoreText.takeIf { it.isNotEmpty() }
                     ).joinToString(" • "),
                     color = TartarusMuted,
@@ -3627,6 +3704,12 @@ private fun TartarusFreeServerRow(
                     modifier = Modifier.padding(start = 8.dp)
                 )
             }
+            Text(
+                text = if (isFavorite) "★" else "☆",
+                color = if (isFavorite) Color(0xFFE8B33D) else TartarusMuted,
+                fontSize = 20.sp,
+                modifier = Modifier.clickable(onClick = onToggleFavorite).padding(horizontal = 6.dp, vertical = 4.dp)
+            )
             if (isSelected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_fab_check),
