@@ -3602,12 +3602,6 @@ private fun TartarusServerRow(
                     )
                 }
             }
-            Text(
-                text = if (isFavorite) "★" else "☆",
-                color = if (isFavorite) Color(0xFFE8B33D) else TartarusMuted,
-                fontSize = 20.sp,
-                modifier = Modifier.clickable(onClick = onToggleFavorite).padding(horizontal = 6.dp, vertical = 4.dp)
-            )
             if (isSelected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_fab_check),
