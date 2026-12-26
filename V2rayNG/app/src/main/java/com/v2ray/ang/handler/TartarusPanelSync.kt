@@ -79,6 +79,9 @@ object TartarusPanelSync {
     /** The subscription group the panel-fetched premium servers live in. */
     const val PANEL_GROUP_ID = "tartarus-panel"
 
+    /** Row id of the Tartarus-owned node in the FreeGate list. */
+    const val TARTARUS_NODE_ID = "tartarus-node-1"
+
     /** Result of a successful refresh. */
     data class PanelSyncResult(
         /** How many premium servers were imported from the panel. */
@@ -115,6 +118,17 @@ object TartarusPanelSync {
          * demand ([fetchOvpnBase64]) when this is null.
          */
         val ovpnBase64: String? = null,
+        /** Feed kind/source (softether/openvpn, web/csv) when sent. */
+        val kind: String? = null,
+        val source: String? = null,
+        /** Tartarus node only: hub credential. Null for VPN Gate
+         * rows (public vpn/vpn on the vpngate hub). Never cached
+         * in the free list; injected at read time from config. */
+        val username: String? = null,
+        val password: String? = null,
+        val hub: String? = null,
+        /** Tartarus node Auto priority hint; null for feed rows. */
+        val priority: Int? = null,
     )
 
     /**
@@ -219,6 +233,7 @@ object TartarusPanelSync {
         var vpngate_all: List<JsonObject>? = null
         var premium: List<JsonObject>? = null
         var app_config: TartarusAppConfig? = null
+        var freegate: JsonObject? = null
     }
 
     /**
@@ -333,6 +348,15 @@ object TartarusPanelSync {
                 MmkvManager.encodeTartarusAppConfig(JsonUtil.toJson(it))
             }
 
+            // FreeGate panel config (phase 3): cache the whole block
+            // when sent. Overwriting unconditionally is the kill
+            // switch: a withdrawn node arrives blanked and replaces
+            // any cached endpoint/credential. Absent block (old
+            // panel) leaves the last config, like app_config.
+            config.freegate?.let {
+                MmkvManager.encodeTartarusFreeGateConfig(JsonUtil.toJson(it))
+            }
+
             // License verdict + online count + remote-config for the UI.
             val license = config.license ?: LicenseStatus()
             MmkvManager.encodeTartarusLicenseStatus(JsonUtil.toJson(license))
@@ -407,8 +431,17 @@ object TartarusPanelSync {
 
     /** The free servers cached on device (from the last successful fetch). */
     fun cachedFreeServers(): List<FreeServer> {
-        val json = MmkvManager.decodeTartarusFreeServers() ?: return emptyList()
-        return parseFreeServers(json)
+        val json = MmkvManager.decodeTartarusFreeServers()
+        val feed = if (json == null) emptyList() else parseFreeServers(json)
+        val config = cachedFreeGateConfig()
+        if (!config.enabled) return emptyList()
+        // Panel port rules also apply on device (a stale cached
+        // list must not resurrect a blocked port). The Tartarus
+        // node rides first; Auto ordering still decides attempts.
+        val allowed = feed.filter { config.portAllowed(it.port ?: 443) }
+        val node = tartarusNodeServer(config)
+        return if (node == null) allowed
+        else listOf(node) + allowed.filter { it.id != node.id }
     }
 
     /**
@@ -687,6 +720,8 @@ object TartarusPanelSync {
                 }.getOrNull()?.takeIf { it > 0 },
                 proto = obj.getString("ovpn_proto"),
                 ovpnBase64 = obj.getString("ovpn_base64"),
+                kind = obj.getString("kind"),
+                source = obj.getString("source"),
             )
         }
     }
@@ -905,6 +940,16 @@ object TartarusPanelSync {
         }.ifEmpty { null }
     }
 
+    private fun JsonObject.getIntArray(key: String): List<Int>? {
+        val element = get(key) ?: return null
+        if (!element.isJsonArray) return null
+        return element.asJsonArray.mapNotNull { item ->
+            if (item.isJsonPrimitive && item.asJsonPrimitive.isNumber) {
+                item.asInt
+            } else null
+        }
+    }
+
     private fun queryString(query: Map<String, String>): String =
         query.entries.joinToString("&") { (key, value) -> "$key=${encode(value)}" }
 
@@ -914,6 +959,122 @@ object TartarusPanelSync {
 
     /** URL-encodes a userinfo value (uuid / password). */
     private fun encodeUserInfo(value: String): String = encode(value)
+
+
+    // ---- FreeGate panel config (phase 3 block in config-lite) ----
+
+    /** The panel `freegate` config cached on device; defaults when
+     * the panel/cache predates the block (today's behaviour). */
+    fun cachedFreeGateConfig(): TartarusFreeGate.FreeGatePanelConfig {
+        val json = MmkvManager.decodeTartarusFreeGateConfig()
+            ?: return TartarusFreeGate.FreeGatePanelConfig()
+        val obj = JsonUtil.fromJsonSafe(json, JsonObject::class.java)
+            ?: return TartarusFreeGate.FreeGatePanelConfig()
+        return parseFreeGateConfig(obj)
+    }
+
+    /**
+     * Parses the config-lite `freegate` block. Pure; internal for
+     * tests. Unknown/missing fields keep defaults. The Tartarus
+     * node is kept ONLY when the panel marks it usable AND sends a
+     * complete endpoint+credential — a kill switch / health-down /
+     * expired node therefore purges the cached credential on the
+     * next refresh (the blanked block overwrites the cache).
+     * Experimental protocol capabilities are recorded as usable
+     * flags only; no engine exists for them, so nothing renders.
+     */
+    internal fun parseFreeGateConfig(
+        obj: JsonObject?,
+    ): TartarusFreeGate.FreeGatePanelConfig {
+        if (obj == null) return TartarusFreeGate.FreeGatePanelConfig()
+        val timeouts = obj.getObj("timeouts")
+        val protocols = obj.getObj("protocols")
+        val dns = obj.getObj("dns")
+        val stats = obj.getObj("stats")
+        val caps = obj.getObj("capabilities")
+        val capabilities = caps?.entrySet()?.mapNotNull { (key, value) ->
+            if (!value.isJsonObject) return@mapNotNull null
+            key to (value.asJsonObject.getBool("usable") == true)
+        }?.toMap() ?: emptyMap()
+        val nodeObj = obj.getObj("tartarus_node")
+        val node = nodeObj?.takeIf { it.getBool("usable") == true }?.let { n ->
+            TartarusFreeGate.TartarusNode(
+                host = n.getString("host")?.trim().orEmpty(),
+                port = n.getInt("port") ?: 8443,
+                hub = n.getString("hub")?.trim().orEmpty(),
+                username = n.getString("username")?.trim().orEmpty(),
+                password = n.getString("password").orEmpty(),
+                name = n.getString("name")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: "Tartarus Node",
+                country = n.getString("country")?.trim().orEmpty(),
+                countryCode = n.getString("country_code")?.trim()
+                    ?.uppercase().orEmpty(),
+                priority = n.getInt("priority") ?: 10,
+            )
+        }
+        return TartarusFreeGate.FreeGatePanelConfig(
+            enabled = obj.getBool("enabled") != false,
+            configVersion = obj.getInt("config_version") ?: 1,
+            preferredPorts = obj.getIntArray("preferred_ports") ?: listOf(443),
+            allowedPorts = obj.getIntArray("allowed_ports") ?: emptyList(),
+            blockedPorts = obj.getIntArray("blocked_ports") ?: emptyList(),
+            softEtherTcp = protocols?.getBool("softether_tcp") != false,
+            openVpnTcp = protocols?.getBool("openvpn_tcp") != false,
+            openVpnUdp = protocols?.getBool("openvpn_udp") != false,
+            capabilities = capabilities,
+            connectTimeoutMs = timeouts?.getInt("connect_ms") ?: 25_000,
+            handshakeTimeoutMs = timeouts?.getInt("handshake_ms") ?: 25_000,
+            probeTimeoutMs = timeouts?.getInt("probe_ms") ?: 5_000,
+            healthTimeoutMs = timeouts?.getInt("health_ms") ?: 8_000,
+            maxAttempts = obj.getInt("max_attempts") ?: 8,
+            minHealthScore = obj.getInt("min_health_score") ?: 0,
+            mtu = obj.getInt("mtu") ?: 1400,
+            dnsMode = dns?.getString("mode") ?: "system",
+            dnsServers = dns?.getStringArray("servers") ?: emptyList(),
+            statsEnabled = stats?.getBool("enabled") != false,
+            statsSampleRate = runCatching {
+                stats?.get("sample_rate")?.takeIf { it.isJsonPrimitive }?.asDouble
+            }.getOrNull() ?: 1.0,
+            statsEndpoint = obj.getString("stats_endpoint")
+                ?: "/api/freegate/stats",
+            node = node,
+        ).normalized()
+    }
+
+    /**
+     * The usable Tartarus node as a FreeGate row, or null. Built at
+     * read time from the config cache — the credential never lands
+     * in the cached free-server list. Internal for tests.
+     */
+    internal fun tartarusNodeServer(
+        config: TartarusFreeGate.FreeGatePanelConfig,
+    ): FreeServer? {
+        val node = config.node ?: return null
+        if (!config.enabled || !config.softEtherTcp) return null
+        return FreeServer(
+            id = TARTARUS_NODE_ID,
+            host = node.host,
+            port = node.port,
+            name = node.name,
+            country = node.country,
+            countryCode = node.countryCode,
+            ping = null,
+            score = null,
+            speedMbps = null,
+            proto = "tcp",
+            kind = "tartarus_node",
+            source = "tartarus",
+            username = node.username,
+            password = node.password,
+            hub = node.hub,
+            priority = node.priority,
+        )
+    }
+
+    /** Stats URL: panel endpoint path on the panel origin. Pure. */
+    internal fun freeGateStatsUrl(
+        config: TartarusFreeGate.FreeGatePanelConfig,
+    ): String = "https://tartarus.cv" + config.statsEndpoint
 
     // ---- device-side ping for FreeGate servers ----
 

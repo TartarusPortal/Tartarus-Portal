@@ -152,27 +152,35 @@ object CoreOutboundBuilder {
             }
 
             if (outbound.streamSettings?.network == NetworkType.XDRIVE.type) {
-                // Xray-core refuses an xdrive outbound unless Mux.Cool carries every connection,
+                // Xray-core refuses an xdrive outbound unless Mux carries every connection,
                 // so the global mux switch does not apply to this transport.
-                outbound.mux = buildXdriveMux(
+                outbound.settings = outbound.settings ?: OutboundBean.OutSettingsBean()
+                outbound.settings!!.multiplex = buildXdriveMux(
                     concurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_CONCURRENCY, "8"),
                     xudpConcurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_CONCURRENCY, AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY),
                     xudpProxyUDP443 = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC, "reject")
                 )
             } else if (muxEnabled) {
-                outbound.mux?.enabled = true
-                outbound.mux?.concurrency = muxConcurrency(MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_CONCURRENCY, "8"), 8)
-                outbound.mux?.xudpConcurrency = muxConcurrency(
-                    MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_CONCURRENCY, AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY),
-                    AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY.toInt(),
+                // Xray v26.12.22+ reads only settings.multiplex; the legacy outbound mux block is
+                // rejected. A non-positive concurrency preference turns that pool off (null), where
+                // the legacy schema wrote -1. XTLS Vision owns the TCP stream, so with a flow only
+                // the XUDP pool is multiplexed.
+                val xtlsFlow = protocol.equals(EConfigType.VLESS.name, true)
+                    && outbound.settings?.flow?.isNotEmpty() == true
+                outbound.settings = outbound.settings ?: OutboundBean.OutSettingsBean()
+                outbound.settings!!.multiplex = OutboundBean.OutSettingsBean.MuxBean(
+                    maxInnerConns = if (xtlsFlow) null else muxConcurrency(
+                        MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_CONCURRENCY, "8"), 8
+                    ).takeIf { it > 0 },
+                    xudpMaxInnerConns = muxConcurrency(
+                        MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_CONCURRENCY, AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY),
+                        AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY.toInt(),
+                    ).takeIf { it >= 0 },
+                    xudpProxyUDP443 = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC, "reject")
+                        ?.takeIf { it == "reject" || it == "allow" || it == "skip" },
                 )
-                outbound.mux?.xudpProxyUDP443 = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC, "reject")
-                if (protocol.equals(EConfigType.VLESS.name, true) && outbound.settings?.flow?.isNotEmpty() == true) {
-                    outbound.mux?.concurrency = -1
-                }
             } else {
-                outbound.mux?.enabled = false
-                outbound.mux?.concurrency = -1
+                outbound.settings?.multiplex = null
             }
 
         } catch (e: Exception) {
@@ -687,11 +695,10 @@ object CoreOutboundBuilder {
      * Mux settings for an xdrive outbound: always enabled, with the user's mux preferences
      * coerced into the ranges Xray-core accepts for xdrive (no negative concurrency, no "skip").
      */
-    fun buildXdriveMux(concurrency: String?, xudpConcurrency: String?, xudpProxyUDP443: String?): OutboundBean.MuxBean =
-        OutboundBean.MuxBean(
-            enabled = true,
-            concurrency = concurrency?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: 8,
-            xudpConcurrency = xudpConcurrency?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
+    fun buildXdriveMux(concurrency: String?, xudpConcurrency: String?, xudpProxyUDP443: String?): OutboundBean.OutSettingsBean.MuxBean =
+        OutboundBean.OutSettingsBean.MuxBean(
+            maxInnerConns = concurrency?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: 8,
+            xudpMaxInnerConns = xudpConcurrency?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
                 ?: AppConfig.DEFAULT_MUX_XUDP_CONCURRENCY.toInt(),
             xudpProxyUDP443 = xudpProxyUDP443?.takeIf { it.isNotBlank() && it != "skip" } ?: "reject"
         )
@@ -1050,7 +1057,7 @@ object CoreOutboundBuilder {
                 targetStrategy = null
             }
         }
-        val outbound = OutboundBean(tag = AppConfig.TAG_EXIT_NODE, protocol = "freedom", mux = null)
+        val outbound = OutboundBean(tag = AppConfig.TAG_EXIT_NODE, protocol = "freedom")
         if (!exit.finalMask.isNullOrBlank()) {
             // A freedom outbound has no transport; the stream settings carry the mask alone.
             outbound.streamSettings = OutboundBean.StreamSettingsBean(network = null)

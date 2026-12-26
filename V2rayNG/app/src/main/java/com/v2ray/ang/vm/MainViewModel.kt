@@ -29,6 +29,8 @@ import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.TartarusOpenVpn
 import com.v2ray.ang.handler.TartarusSoftEther
+import com.v2ray.ang.handler.TartarusFreeGate
+import com.v2ray.ang.handler.TartarusFreeGateStore
 import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.MainServiceEvent
@@ -175,6 +177,38 @@ class MainViewModel(
     )
     val selectedFreeServerId: StateFlow<String?> = _selectedFreeServerId.asStateFlow()
 
+    /**
+     * Tartarus Portal: FreeGate on-device memory (favorites, recent,
+     * per-network history, last success, Auto profile) and the
+     * panel FreeGate config. Reloaded after every panel refresh and
+     * every recorded attempt so the tab always ranks with fresh data.
+     */
+    private val _freeGateMemory = MutableStateFlow(TartarusFreeGateStore.load())
+    val freeGateMemory: StateFlow<TartarusFreeGate.FreeGateMemory> =
+        _freeGateMemory.asStateFlow()
+    private val _freeGateConfig = MutableStateFlow(
+        TartarusPanelSync.cachedFreeGateConfig(),
+    )
+    val freeGateConfig: StateFlow<TartarusFreeGate.FreeGatePanelConfig> =
+        _freeGateConfig.asStateFlow()
+
+    fun reloadFreeGateState() {
+        _freeGateMemory.value = TartarusFreeGateStore.load()
+        _freeGateConfig.value = TartarusPanelSync.cachedFreeGateConfig()
+    }
+
+    fun toggleFreeGateFavorite(id: String) {
+        _freeGateMemory.value = TartarusFreeGateStore.update {
+            it.toggleFavorite(id)
+        }
+    }
+
+    fun setFreeGateAutoProfile(profile: TartarusFreeGate.AutoProfile) {
+        _freeGateMemory.value = TartarusFreeGateStore.update {
+            it.copy(profile = profile)
+        }
+    }
+
     /** Tartarus Portal: selects a FreeGate server as the connect target. */
     fun selectFreeServer(id: String) {
         _selectedFreeServerId.value = id
@@ -195,7 +229,9 @@ class MainViewModel(
     fun testFreeServerPing(id: String) {
         val server = _freeServers.value.firstOrNull { it.id == id } ?: return
         viewModelScope.launch(ioDispatcher) {
-            val ms = TartarusPanelSync.measureFreeServerPing(server)
+            val ms = TartarusPanelSync.measureFreeServerPing(
+                server, _freeGateConfig.value.effectiveProbeMs,
+            )
             // -1 = dead from this device; Auto Connection excludes it.
             _freeServerDevicePing.value = _freeServerDevicePing.value + (id to (ms ?: -1L))
         }
@@ -215,7 +251,11 @@ class MainViewModel(
             // not to trip the device's socket limits.
             servers.chunked(4).forEach { batch ->
                 val results = batch.map { server ->
-                    async { server.id to TartarusPanelSync.measureFreeServerPing(server) }
+                    async {
+                        server.id to TartarusPanelSync.measureFreeServerPing(
+                            server, _freeGateConfig.value.effectiveProbeMs,
+                        )
+                    }
                 }.awaitAll()
                 // -1 = dead from this device; Auto excludes those.
                 val measured = results.associate { (id, ms) -> id to (ms ?: -1L) }
@@ -865,6 +905,7 @@ class MainViewModel(
             _panelSyncState.value = PanelSyncState.Refreshing
             val result = TartarusPanelSync.refreshFromPanel()
             _freeServers.value = TartarusPanelSync.cachedFreeServers()
+            reloadFreeGateState()
             // The panel refresh may have removed the selected FreeGate
             // server; fall back to the first free server so the floating
             // button still has a FreeGate target, or clear the selection

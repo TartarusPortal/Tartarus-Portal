@@ -183,19 +183,28 @@ object TartarusSoftEther {
         // CHAIN: the real server's TCP port for the TLS identity;
         // volunteer relays are not on 443.
         tlsPort: Int = SOFTETHER_TCP_PORT,
+        // Panel FreeGate config (phase 3): MTU/DNS/connect timeout.
+        // Defaults = today's behaviour (see FreeGatePanelConfig).
+        panelConfig: TartarusFreeGate.FreeGatePanelConfig =
+            TartarusFreeGate.FreeGatePanelConfig(),
     ): ConnectionConfig {
         return ConnectionConfig(
             serverHost = host,
             serverPort = port,
             excludedApps = excludedApps,
-            username = VPNGATE_USERNAME,
-            password = VPNGATE_PASSWORD,
-            virtualHub = VPNGATE_HUB,
+            // Tartarus node rows carry their own hub credential;
+            // VPN Gate rows keep the public vpn/vpn + vpngate hub.
+            username = server.username?.takeIf { it.isNotBlank() }
+                ?: VPNGATE_USERNAME,
+            password = server.password?.takeIf { it.isNotEmpty() }
+                ?: VPNGATE_PASSWORD,
+            virtualHub = server.hub?.takeIf { it.isNotBlank() }
+                ?: VPNGATE_HUB,
             sessionName = server.name,
             localAddress = "10.21.0.2",
             prefixLength = 19,
-            dnsServer = "8.8.8.8",
-            secondaryDnsServer = "8.8.4.4",
+            dnsServer = panelConfig.effectiveDns.getOrElse(0) { "8.8.8.8" },
+            secondaryDnsServer = panelConfig.effectiveDns.getOrElse(1) { "8.8.4.4" },
             routes = listOf(Route("0.0.0.0", 0)),
             // Tartarus Portal: MTU 1300, not the usual 1500. The tunnel
             // adds SoftEther + TLS + TCP + IP overhead (~60-80 bytes) on
@@ -209,7 +218,7 @@ object TartarusSoftEther {
             // carrier path MTU is below 1500. The cost is a few percent
             // more packets; the gain is a tunnel that actually passes
             // traffic.
-            mtu = 1300,
+            mtu = panelConfig.effectiveMtu,
             // Tartarus Portal: useTcp = true (build 28), forcing the
             // DATA channel onto TCP and disabling UDP acceleration
             // (RUDP). The handshake goes over TCP 443 + TLS either way;
@@ -253,7 +262,11 @@ object TartarusSoftEther {
             // too weak for it, the cost is extra CPU, not a broken tunnel.
             fullDuplex = true,
             authMethod = AuthMethod.AUTO,
-            connectTimeoutMs = CONNECT_TIMEOUT_MS.toInt(),
+            // Panel connect timeout, fail-fast capped at the
+            // phone-verified 30 s ceiling.
+            connectTimeoutMs = minOf(
+                panelConfig.connectTimeoutMs, CONNECT_TIMEOUT_MS.toInt(),
+            ),
             clientProductName = "Tartarus Portal",
             clientVersion = BuildConfig.VERSION_NAME,
             clientBuild = BuildConfig.VERSION_CODE,
@@ -360,6 +373,13 @@ object TartarusSoftEther {
             _state.value = SoftEtherState.Failed("engine-missing")
             return false
         }
+        val panelConfig = TartarusPanelSync.cachedFreeGateConfig()
+        if (!panelConfig.enabled || !panelConfig.softEtherTcp) {
+            // Panel master/protocol switch: FreeGate SoftEther is
+            // off; fail clearly instead of dialing anyway.
+            _state.value = SoftEtherState.Failed("panel-disabled")
+            return false
+        }
         return try {
             val config = if (chainPort != null) {
                 LogUtil.w(AppConfig.TAG, "TartarusChain: SoftEther dialing forwarder 127.0.0.1:$chainPort (exit ${server.name})")
@@ -369,9 +389,10 @@ object TartarusSoftEther {
                     excludedApps = listOf(context.packageName),
                     tlsServerName = host,
                     tlsPort = serverPort,
+                    panelConfig = panelConfig,
                 )
             } else {
-                buildConnectionConfig(server, host, port = serverPort)
+                buildConnectionConfig(server, host, port = serverPort, panelConfig = panelConfig)
             }
             val intent = Intent(context, SoftEtherVpnService::class.java).apply {
                 action = SoftEtherVpnService.ACTION_CONNECT
@@ -402,7 +423,15 @@ object TartarusSoftEther {
                     disconnect(context.applicationContext)
                     _state.value = SoftEtherState.Failed("timeout:$lastDetail")
                 }
-            }.also { timeoutHandler.postDelayed(it, CONNECT_TIMEOUT_MS) }
+            }.also {
+                timeoutHandler.postDelayed(
+                    it,
+                    minOf(
+                        panelConfig.connectTimeoutMs.toLong(),
+                        CONNECT_TIMEOUT_MS,
+                    ),
+                )
+            }
             true
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "TartarusSoftEther: connect failed for ${server.id}", e)

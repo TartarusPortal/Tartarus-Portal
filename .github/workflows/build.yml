@@ -14,6 +14,8 @@ on:
       - my-releases
       # foxy-test: TEST-ONLY Foxy build, published to a DRAFT release.
       - foxy-test
+      # freegate-phases-test: TEST-ONLY build, published to a DRAFT release.
+      - freegate-phases-test
 
 permissions:
   contents: read
@@ -385,7 +387,7 @@ jobs:
       uses: actions/cache/restore@v6
       with:
         path: /tmp/libv2ray-cache
-        key: libv2ray-${{ runner.os }}-v26.12.20-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
+        key: libv2ray-${{ runner.os }}-v26.12.25-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
 
     - name: Download libv2ray
       if: steps.cache-libv2ray-restore.outputs.cache-hit != 'true'
@@ -401,7 +403,7 @@ jobs:
       uses: actions/cache/save@v6
       with:
         path: /tmp/libv2ray-cache
-        key: libv2ray-${{ runner.os }}-v26.12.20-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
+        key: libv2ray-${{ runner.os }}-v26.12.25-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}
 
     - name: Stage libv2ray
       run: |
@@ -507,11 +509,11 @@ jobs:
       run: |
         VERSION=$(grep 'versionName' V2rayNG/app/build.gradle.kts | grep -oP '"\K[0-9]+\.[0-9]+\.[0-9]+' | tail -1)
         APK=$(ls V2rayNG/app/build/outputs/apk/*/release/*arm64-v8a*.apk | head -1)
-        if [ "${{ github.ref_name }}" = "foxy-test" ]; then
+        if [ "${{ github.ref_name }}" = "foxy-test" ] || [ "${{ github.ref_name }}" = "freegate-phases-test" ]; then
           # TEST build: DRAFT release only, never public Releases.
-          TAG="v$VERSION-foxy-test"
+          TAG="v$VERSION-${{ github.ref_name }}"
           echo "Publishing $APK as DRAFT release $TAG"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Tartarus Portal $TAG (TEST)" --notes "Foxy test build (arm64-v8a). Not a public release."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --target "${{ github.sha }}" --title "Tartarus Portal $TAG (TEST)" --notes "Test build from ${{ github.ref_name }} (arm64-v8a). Not a public release."
         else
           TAG="v$VERSION"
           echo "Publishing $APK as release $TAG"

@@ -325,7 +325,7 @@ class CoreOutboundBuilderTest {
         val plain = CoreOutboundBuilder.toOutboundAetherExit(AetherExit.PLAIN)!!
         assertEquals(AppConfig.TAG_EXIT_NODE, plain.tag)
         assertEquals("freedom", plain.protocol)
-        assertNull(plain.mux)
+        assertNull(plain.settings?.multiplex)
         assertNull(plain.streamSettings)
 
         val mask = """{"tcp": [{"type": "fragment", "settings": {"packets": "tlshello"}}]}"""

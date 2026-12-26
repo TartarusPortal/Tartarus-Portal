@@ -61,6 +61,8 @@ object MmkvManager {
     private const val KEY_TARTARUS_DEVICE_ID = "TARTARUS_DEVICE_ID"
     private const val KEY_TARTARUS_SERVER_CATEGORIES = "TARTARUS_SERVER_CATEGORIES"
     private const val KEY_TARTARUS_STARRED_SERVERS = "TARTARUS_STARRED_SERVERS"
+    private const val KEY_TARTARUS_FREEGATE_CONFIG = "TARTARUS_FREEGATE_CONFIG"
+    private const val KEY_TARTARUS_FREEGATE_MEMORY = "TARTARUS_FREEGATE_MEMORY"
 
     private val recoveryHandler = object : MMKVHandler {
         override fun onMMKVCRCCheckFail(mmapID: String) =
@@ -314,6 +316,24 @@ object MmkvManager {
 
     fun decodeTartarusStarredServers(): String? {
         return mainStorage.decodeString(KEY_TARTARUS_STARRED_SERVERS)
+    }
+
+    /** Caches the panel `freegate` config block JSON (phase 3). */
+    fun encodeTartarusFreeGateConfig(json: String): Boolean {
+        return mainStorage.encode(KEY_TARTARUS_FREEGATE_CONFIG, json)
+    }
+
+    fun decodeTartarusFreeGateConfig(): String? {
+        return mainStorage.decodeString(KEY_TARTARUS_FREEGATE_CONFIG)
+    }
+
+    /** FreeGate on-device memory JSON: favorites/recent/history. */
+    fun encodeTartarusFreeGateMemory(json: String): Boolean {
+        return mainStorage.encode(KEY_TARTARUS_FREEGATE_MEMORY, json)
+    }
+
+    fun decodeTartarusFreeGateMemory(): String? {
+        return mainStorage.decodeString(KEY_TARTARUS_FREEGATE_MEMORY)
     }
 
     /**

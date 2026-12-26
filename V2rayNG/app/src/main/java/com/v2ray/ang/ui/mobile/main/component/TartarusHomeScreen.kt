@@ -267,6 +267,8 @@ fun TartarusHomeScreen(
     val customState by customStateFlow.collectAsStateWithLifecycle()
     val freeServers by mainViewModel.freeServers.collectAsStateWithLifecycle()
     val freeServerDevicePing by mainViewModel.freeServerDevicePing.collectAsStateWithLifecycle()
+    val freeGateMemory by mainViewModel.freeGateMemory.collectAsStateWithLifecycle()
+    val freeGateConfig by mainViewModel.freeGateConfig.collectAsStateWithLifecycle()
     val panelSyncState by mainViewModel.panelSyncState.collectAsStateWithLifecycle()
     val panelStatus by mainViewModel.panelStatus.collectAsStateWithLifecycle()
     val softEtherState by mainViewModel.softEtherState.collectAsStateWithLifecycle()
@@ -409,6 +411,10 @@ fun TartarusHomeScreen(
                     onAutoConnect = {
                         onAction(MainAction.ToggleFreeGateAuto(freeGateAutoCountry))
                     },
+                    memory = freeGateMemory,
+                    panelConfig = freeGateConfig,
+                    onProfileChange = { mainViewModel.setFreeGateAutoProfile(it) },
+                    onToggleFavorite = { mainViewModel.toggleFreeGateFavorite(it) },
                     onSelect = { id -> mainViewModel.selectFreeServer(id) },
                     onRefresh = { mainViewModel.refreshPanelServers() },
                     onTest = { mainViewModel.testAllFreeServers() }
@@ -1535,6 +1541,10 @@ private fun TartarusFreeGateTab(
     onAutoModeChange: (Boolean) -> Unit,
     onAutoCountryChange: (String?) -> Unit,
     onAutoConnect: () -> Unit,
+    memory: TartarusFreeGate.FreeGateMemory,
+    panelConfig: TartarusFreeGate.FreeGatePanelConfig,
+    onProfileChange: (TartarusFreeGate.AutoProfile) -> Unit,
+    onToggleFavorite: (String) -> Unit,
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
     onTest: () -> Unit
@@ -1585,6 +1595,9 @@ private fun TartarusFreeGateTab(
                     autoCountry = autoCountry,
                     onAutoCountryChange = onAutoCountryChange,
                     onAutoConnect = onAutoConnect,
+                    memory = memory,
+                    panelConfig = panelConfig,
+                    onProfileChange = onProfileChange,
                     onRefresh = onRefresh
                 )
             } else {
@@ -1594,6 +1607,9 @@ private fun TartarusFreeGateTab(
                     panelSyncState = panelSyncState,
                     devicePing = devicePing,
                     softEtherState = softEtherState,
+                    memory = memory,
+                    panelConfig = panelConfig,
+                    onToggleFavorite = onToggleFavorite,
                     onSelect = onSelect,
                     onRefresh = onRefresh,
                     onTest = onTest
@@ -1627,14 +1643,21 @@ private fun TartarusFreeGateAutoTab(
     autoCountry: String?,
     onAutoCountryChange: (String?) -> Unit,
     onAutoConnect: () -> Unit,
+    memory: TartarusFreeGate.FreeGateMemory,
+    panelConfig: TartarusFreeGate.FreeGatePanelConfig,
+    onProfileChange: (TartarusFreeGate.AutoProfile) -> Unit,
     onRefresh: () -> Unit
 ) {
     val countries = remember(freeServers, devicePing) {
         TartarusFreeGate.autoCountries(freeServers, devicePing)
     }
     val totalAvailable = countries.sumOf { it.count }
-    val fastest = remember(freeServers, devicePing, autoCountry) {
-        TartarusFreeGate.autoCandidates(freeServers, autoCountry, devicePing).firstOrNull()
+    val fastest = remember(freeServers, devicePing, autoCountry, memory, panelConfig) {
+        TartarusFreeGate.autoCandidates(
+            freeServers, autoCountry, devicePing, memory.profile,
+            memory, null, panelConfig.preferredPorts,
+            panelConfig.minHealthScore,
+        ).firstOrNull()
     }
     val autoLog by TartarusFreeGateAuto.log.collectAsStateWithLifecycle()
     val autoRunning by TartarusFreeGateAuto.running.collectAsStateWithLifecycle()
@@ -1653,8 +1676,32 @@ private fun TartarusFreeGateAutoTab(
             text = stringResource(R.string.tartarus_freegate_auto_hint),
             color = TartarusMuted,
             fontSize = 12.sp,
-            modifier = Modifier.padding(bottom = 10.dp)
+            modifier = Modifier.padding(bottom = 8.dp)
         )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                TartarusFreeGate.AutoProfile.STABLE to
+                    R.string.tartarus_freegate_profile_stable,
+                TartarusFreeGate.AutoProfile.FAST to
+                    R.string.tartarus_freegate_profile_fast,
+                TartarusFreeGate.AutoProfile.LOW_PING to
+                    R.string.tartarus_freegate_profile_low_ping,
+                TartarusFreeGate.AutoProfile.LAST_SUCCESS to
+                    R.string.tartarus_freegate_profile_last_success,
+            ).forEach { (profile, labelRes) ->
+                TartarusChip(
+                    labelRes = labelRes,
+                    selected = memory.profile == profile,
+                    onClick = { onProfileChange(profile) }
+                )
+            }
+        }
         if (countries.isEmpty()) {
             Text(
                 text = stringResource(R.string.tartarus_no_servers),
@@ -1740,7 +1787,15 @@ private fun TartarusFreeGateAutoTab(
             }
             fastest?.let { server ->
                 Text(
-                    text = "Fastest: ${server.name}" +
+                    text = "Best: ${server.name}" +
+                        " • " + stringResource(
+                            R.string.tartarus_freegate_health,
+                            TartarusFreeGate.healthScore(
+                                server, devicePing[server.id],
+                                memory.history[server.id],
+                                panelConfig.preferredPorts,
+                            ).total,
+                        ) +
                         (server.speedMbps?.let { " • ${"%.0f".format(it)} Mbps" } ?: ""),
                     color = TartarusMuted,
                     fontSize = 12.sp,
@@ -1825,17 +1880,30 @@ private fun TartarusFreeGateManualTab(
     panelSyncState: PanelSyncState,
     devicePing: Map<String, Long>,
     softEtherState: TartarusSoftEther.SoftEtherState,
+    memory: TartarusFreeGate.FreeGateMemory,
+    panelConfig: TartarusFreeGate.FreeGatePanelConfig,
+    onToggleFavorite: (String) -> Unit,
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
     onTest: () -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var sortOrdinal by rememberSaveable { mutableIntStateOf(0) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    val sort = TartarusFreeGate.ManualSort.entries
+        .getOrElse(sortOrdinal) { TartarusFreeGate.ManualSort.RECOMMENDED }
     // -1 = all regions; otherwise the FreeGateRegion ordinal.
     var regionOrdinal by rememberSaveable { mutableIntStateOf(-1) }
     var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     val region = FreeGateRegion.entries.getOrNull(regionOrdinal)
-    val groups = remember(freeServers, query, region) {
-        TartarusFreeGate.groupFreeServers(freeServers, query, region)
+    val groups = remember(
+        freeServers, query, region, sort, memory, devicePing,
+        favoritesOnly, panelConfig,
+    ) {
+        TartarusFreeGate.groupFreeServers(
+            freeServers, query, region, sort, memory, devicePing,
+            favoritesOnly, panelConfig.preferredPorts,
+        )
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1884,6 +1952,40 @@ private fun TartarusFreeGateManualTab(
                     labelRes = tartarusRegionLabelRes(entry),
                     selected = region == entry,
                     onClick = { regionOrdinal = entry.ordinal }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 12.dp, end = 12.dp, top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TartarusChip(
+                labelRes = R.string.tartarus_freegate_favorites,
+                selected = favoritesOnly,
+                onClick = { favoritesOnly = !favoritesOnly }
+            )
+            listOf(
+                TartarusFreeGate.ManualSort.RECOMMENDED to
+                    R.string.tartarus_freegate_sort_recommended,
+                TartarusFreeGate.ManualSort.PING to
+                    R.string.tartarus_freegate_sort_ping,
+                TartarusFreeGate.ManualSort.SPEED to
+                    R.string.tartarus_freegate_sort_speed,
+                TartarusFreeGate.ManualSort.SCORE to
+                    R.string.tartarus_freegate_sort_score,
+                TartarusFreeGate.ManualSort.RECENT to
+                    R.string.tartarus_freegate_sort_recent,
+                TartarusFreeGate.ManualSort.NAME to
+                    R.string.tartarus_freegate_sort_name,
+            ).forEach { (entry, labelRes) ->
+                TartarusChip(
+                    labelRes = labelRes,
+                    selected = sort == entry,
+                    onClick = { sortOrdinal = entry.ordinal }
                 )
             }
         }
@@ -1988,6 +2090,13 @@ private fun TartarusFreeGateManualTab(
                             server = server,
                             isSelected = server.id == selectedId,
                             devicePingMs = devicePing[server.id],
+                            isFavorite = server.id in memory.favorites,
+                            healthScore = TartarusFreeGate.healthScore(
+                                server, devicePing[server.id],
+                                memory.history[server.id],
+                                panelConfig.preferredPorts,
+                            ).total,
+                            onToggleFavorite = onToggleFavorite,
                             onSelect = onSelect
                         )
                     }
@@ -3769,6 +3878,14 @@ private fun TartarusServerRow(
                     )
                 }
             }
+            Text(
+                text = if (isFavorite) "★" else "☆",
+                color = if (isFavorite) TartarusOrange else TartarusMuted,
+                fontSize = 18.sp,
+                modifier = Modifier
+                    .clickable { onToggleFavorite(server.id) }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            )
             if (isSelected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_fab_check),
@@ -3798,6 +3915,9 @@ private fun TartarusFreeServerRow(
     server: TartarusPanelSync.FreeServer,
     isSelected: Boolean,
     devicePingMs: Long?,
+    isFavorite: Boolean = false,
+    healthScore: Int? = null,
+    onToggleFavorite: (String) -> Unit = {},
     onSelect: (String) -> Unit
 ) {
     // Device-measured ping wins over the panel ping: the panel's value
@@ -3843,6 +3963,9 @@ private fun TartarusFreeServerRow(
                     text = listOfNotNull(
                         server.country.takeIf { it.isNotBlank() },
                         transport,
+                        healthScore?.let {
+                            stringResource(R.string.tartarus_freegate_health, it)
+                        },
                         scoreText.takeIf { it.isNotEmpty() }
                     ).joinToString(" • "),
                     color = TartarusMuted,

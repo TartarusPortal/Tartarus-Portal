@@ -118,19 +118,19 @@ class CoreOutboundBuilderXdriveTest {
     @Test
     fun xdriveMuxIsAlwaysEnabledWithAcceptedValues() {
         assertEquals(
-            OutboundBean.MuxBean(enabled = true, concurrency = 16, xudpConcurrency = 4, xudpProxyUDP443 = "allow"),
+            OutboundBean.OutSettingsBean.MuxBean(maxInnerConns = 16, xudpMaxInnerConns = 4, xudpProxyUDP443 = "allow"),
             CoreOutboundBuilder.buildXdriveMux("16", "4", "allow")
         )
         assertEquals(
-            OutboundBean.MuxBean(enabled = true, concurrency = 8, xudpConcurrency = 8, xudpProxyUDP443 = "reject"),
+            OutboundBean.OutSettingsBean.MuxBean(maxInnerConns = 8, xudpMaxInnerConns = 8, xudpProxyUDP443 = "reject"),
             CoreOutboundBuilder.buildXdriveMux("-1", "-1", "skip")
         )
         assertEquals(
-            OutboundBean.MuxBean(enabled = true, concurrency = 8, xudpConcurrency = 0, xudpProxyUDP443 = "reject"),
+            OutboundBean.OutSettingsBean.MuxBean(maxInnerConns = 8, xudpMaxInnerConns = 0, xudpProxyUDP443 = "reject"),
             CoreOutboundBuilder.buildXdriveMux(null, "0", null)
         )
         assertEquals(
-            OutboundBean.MuxBean(enabled = true, concurrency = 8, xudpConcurrency = 8, xudpProxyUDP443 = "reject"),
+            OutboundBean.OutSettingsBean.MuxBean(maxInnerConns = 8, xudpMaxInnerConns = 8, xudpProxyUDP443 = "reject"),
             CoreOutboundBuilder.buildXdriveMux("abc", "", "")
         )
     }
