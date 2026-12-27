@@ -326,13 +326,16 @@ fun TartarusHomeScreen(
             // The initial "CONNECTING" detail is the same word, so it
             // is not repeated.
             stringResource(R.string.tartarus_softether_connecting, se.serverName) +
-                if (se.detail != "CONNECTING") " · ${se.detail}" else ""
+                if (se.detail != "CONNECTING") {
+                    " · ${TartarusSoftEther.stageLabel(se.detail)}"
+                } else ""
         is TartarusSoftEther.SoftEtherState.Connected ->
             stringResource(R.string.tartarus_softether_connected, se.serverName)
         is TartarusSoftEther.SoftEtherState.Failed ->
             // The failure reason (error:<stage>, timeout:<stage>,
             // start-failed, …) is the diagnostic Matin reports.
-            stringResource(R.string.tartarus_softether_failed) + " · ${se.detail}"
+            stringResource(R.string.tartarus_softether_failed) +
+                " · ${TartarusSoftEther.failureLabel(se.detail)}"
         else -> {
             val ping = selectedRow?.testDelayMillis?.takeIf { it > 0 }?.let {
                 stringResource(R.string.server_test_delay_value, it)

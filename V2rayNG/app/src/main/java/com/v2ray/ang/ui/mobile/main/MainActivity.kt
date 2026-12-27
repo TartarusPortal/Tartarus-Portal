@@ -487,7 +487,8 @@ open class MainActivity : HelperBaseComponentActivity() {
                                 val line = when (state.detail) {
                                     "TLS_HANDSHAKE", "PROTOCOL_HANDSHAKE" -> "TLS Handshake..."
                                     "AUTHENTICATING" -> "Authenticating..."
-                                    "SESSION_SETUP" -> "Establishing tunnel..."
+                                    "SESSION_SETUP" ->
+                                        "Auth OK — waiting for DHCP IP offer..."
                                     else -> null
                                 }
                                 if (line != null && seenStages.add(line)) {
@@ -513,8 +514,10 @@ open class MainActivity : HelperBaseComponentActivity() {
                         delay(800)
                         continue
                     }
-                    if (seenStages.none { it.startsWith("Establishing") }) {
-                        TartarusFreeGateAuto.add("Establishing tunnel...")
+                    if (seenStages.none { it.startsWith("Auth OK") }) {
+                        TartarusFreeGateAuto.add(
+                            "Auth OK — DHCP IP assigned, establishing tunnel..."
+                        )
                     }
                     // Real data both ways, fail-fast: download AND
                     // upload must move bytes inside the panel health

@@ -63,6 +63,25 @@ class TartarusSoftEtherTest {
     }
 
     @Test
+    fun timeoutLabelNamesDhcpStage() {
+        // Auth OK + no DHCP offer stalls in SESSION_SETUP: the pill
+        // must say so, with the raw code kept for diagnostics.
+        assertEquals(
+            "DHCP / IP assignment",
+            TartarusSoftEther.stageLabel("SESSION_SETUP"),
+        )
+        assertEquals(
+            "Timed out waiting for DHCP IP offer (timeout:SESSION_SETUP)",
+            TartarusSoftEther.failureLabel("timeout:SESSION_SETUP"),
+        )
+        assertEquals(
+            "Timed out at TLS handshake (timeout:TLS_HANDSHAKE)",
+            TartarusSoftEther.failureLabel("timeout:TLS_HANDSHAKE"),
+        )
+        assertEquals("no-config", TartarusSoftEther.failureLabel("no-config"))
+    }
+
+    @Test
     fun buildConnectionConfigUsesVpnGateDefaults() {
         val server = freeServer()
         val config = TartarusSoftEther.buildConnectionConfig(server, "203.0.113.10")

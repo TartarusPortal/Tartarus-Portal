@@ -331,6 +331,39 @@ object TartarusSoftEther {
      * PROTOCOL_HANDSHAKE / AUTHENTICATING / SESSION_SETUP) is still
      * connecting. Internal for unit tests.
      */
+    /**
+     * Human label for a SoftEther connecting stage, for the status
+     * pill and Auto log. SESSION_SETUP is where the client waits
+     * for its DHCP IP offer after auth succeeds — naming it makes
+     * a "auth OK, no DHCP offer" stall readable instead of a raw
+     * stage code. Unknown stages pass through unchanged. Pure.
+     */
+    internal fun stageLabel(detail: String): String = when (detail) {
+        "CONNECTING" -> "Connecting"
+        "TLS_HANDSHAKE", "PROTOCOL_HANDSHAKE" -> "TLS handshake"
+        "AUTHENTICATING" -> "Authenticating"
+        "SESSION_SETUP" -> "DHCP / IP assignment"
+        else -> detail
+    }
+
+    /**
+     * Human label for a Failed detail (`timeout:<stage>`,
+     * `error:<stage>`, or a bare reason). The raw detail stays in
+     * parentheses so diagnostics still carry the exact code. Pure.
+     */
+    internal fun failureLabel(detail: String): String {
+        val stage = detail.substringAfter(":", "")
+        return when {
+            detail == "timeout:SESSION_SETUP" ->
+                "Timed out waiting for DHCP IP offer ($detail)"
+            detail.startsWith("timeout:") && stage.isNotEmpty() ->
+                "Timed out at ${stageLabel(stage)} ($detail)"
+            detail.startsWith("error:") && stage.isNotEmpty() ->
+                "Failed at ${stageLabel(stage)} ($detail)"
+            else -> detail
+        }
+    }
+
     internal fun mapState(state: String): SoftEtherState {
         return when (state) {
             SoftEtherVpnService.STATE_CONNECTED -> SoftEtherState.Connected(currentServerName)
