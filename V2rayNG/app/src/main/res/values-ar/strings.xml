@@ -54,6 +54,8 @@
     <string name="tartarus_freegate_sort_recent">Recent</string>
     <string name="tartarus_freegate_favorites">Favorites</string>
     <string name="tartarus_freegate_health">Health %1$d</string>
+    <string name="tartarus_freegate_node_label">Tartarus Portal Server</string>
+    <string name="tartarus_freegate_node_hint">Own SoftEther server • tried first in Auto</string>
     <string name="tartarus_freegate_favorite_toggle">Toggle favorite</string>
     <string name="tartarus_share_server">Share server</string>
     <string name="tartarus_based_on">Based On PattNG By Patterniha</string>

@@ -1589,6 +1589,7 @@ private fun TartarusFreeGateTab(
             if (autoMode) {
                 TartarusFreeGateAutoTab(
                     freeServers = freeServers,
+                    selectedId = selectedId,
                     devicePing = devicePing,
                     panelSyncState = panelSyncState,
                     softEtherState = softEtherState,
@@ -1598,6 +1599,8 @@ private fun TartarusFreeGateTab(
                     memory = memory,
                     panelConfig = panelConfig,
                     onProfileChange = onProfileChange,
+                    onToggleFavorite = onToggleFavorite,
+                    onSelect = onSelect,
                     onRefresh = onRefresh
                 )
             } else {
@@ -1637,6 +1640,7 @@ private fun TartarusFreeGateTab(
 @Composable
 private fun TartarusFreeGateAutoTab(
     freeServers: List<TartarusPanelSync.FreeServer>,
+    selectedId: String?,
     devicePing: Map<String, Long>,
     panelSyncState: PanelSyncState,
     softEtherState: TartarusSoftEther.SoftEtherState,
@@ -1646,8 +1650,16 @@ private fun TartarusFreeGateAutoTab(
     memory: TartarusFreeGate.FreeGateMemory,
     panelConfig: TartarusFreeGate.FreeGatePanelConfig,
     onProfileChange: (TartarusFreeGate.AutoProfile) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onSelect: (String) -> Unit,
     onRefresh: () -> Unit
 ) {
+    // Tartarus-owned node: its own clearly labelled card on top of
+    // Auto (never buried in the country tiles). Present only when
+    // the panel sent it usable for this user (license visibility).
+    val tartarusNode = remember(freeServers) {
+        TartarusFreeGate.pinnedNode(freeServers)
+    }
     val countries = remember(freeServers, devicePing) {
         TartarusFreeGate.autoCountries(freeServers, devicePing)
     }
@@ -1701,6 +1713,29 @@ private fun TartarusFreeGateAutoTab(
                     onClick = { onProfileChange(profile) }
                 )
             }
+        }
+        tartarusNode?.let { node ->
+            TartarusNodeCard(
+                server = node,
+                isSelected = node.id == selectedId,
+                devicePingMs = devicePing[node.id],
+                isFavorite = node.id in memory.favorites,
+                healthScore = TartarusFreeGate.healthScore(
+                    node, devicePing[node.id], memory.history[node.id],
+                    panelConfig.preferredPorts,
+                ).total,
+                onToggleFavorite = onToggleFavorite,
+                onSelect = {
+                    // Selecting the card also aims Auto at its
+                    // country, so Connect tries this server first
+                    // (panel priority) instead of another location.
+                    onSelect(node.id)
+                    onAutoCountryChange(
+                        node.countryCode.trim().uppercase()
+                            .takeIf { it.isNotEmpty() }
+                    )
+                }
+            )
         }
         if (countries.isEmpty()) {
             Text(
@@ -1905,6 +1940,15 @@ private fun TartarusFreeGateManualTab(
             favoritesOnly, panelConfig.preferredPorts,
         )
     }
+    // Tartarus node pinned above every country group (it is not
+    // inside groups, so it can never be buried or duplicated).
+    val pinnedNode = remember(
+        freeServers, query, region, favoritesOnly, memory,
+    ) {
+        TartarusFreeGate.pinnedNode(
+            freeServers, query, region, favoritesOnly, memory,
+        )
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TextField(
@@ -2058,7 +2102,7 @@ private fun TartarusFreeGateManualTab(
             )
         }
 
-        if (groups.isEmpty()) {
+        if (groups.isEmpty() && pinnedNode == null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2081,6 +2125,23 @@ private fun TartarusFreeGateManualTab(
                 // the padding lets the last row scroll above it.
                 contentPadding = PaddingValues(bottom = 96.dp)
             ) {
+                pinnedNode?.let { node ->
+                    item(key = "pinned-" + node.id) {
+                        TartarusNodeCard(
+                            server = node,
+                            isSelected = node.id == selectedId,
+                            devicePingMs = devicePing[node.id],
+                            isFavorite = node.id in memory.favorites,
+                            healthScore = TartarusFreeGate.healthScore(
+                                node, devicePing[node.id],
+                                memory.history[node.id],
+                                panelConfig.preferredPorts,
+                            ).total,
+                            onToggleFavorite = onToggleFavorite,
+                            onSelect = onSelect
+                        )
+                    }
+                }
                 groups.forEach { group ->
                     stickyHeader(key = group.countryCode) {
                         TartarusCountryHeader(group = group)
@@ -3895,6 +3956,124 @@ private fun TartarusServerRow(
     }
 }
 
+
+/**
+ * The Tartarus-owned SoftEther node as one unmistakable card,
+ * shared by Auto (top) and Manual (pinned above the country
+ * groups): gold frame, clear "Tartarus Portal Server" label,
+ * own-server hint, flag/country/health/ping, favorite star and
+ * the gold selection check. Tapping selects it as the FreeGate
+ * connect target, exactly like a Manual row.
+ */
+@Composable
+private fun TartarusNodeCard(
+    server: TartarusPanelSync.FreeServer,
+    isSelected: Boolean,
+    devicePingMs: Long?,
+    isFavorite: Boolean = false,
+    healthScore: Int? = null,
+    onToggleFavorite: (String) -> Unit = {},
+    onSelect: (String) -> Unit
+) {
+    val gold = Color(0xFFE8B33D)
+    val pingMs = devicePingMs ?: server.ping?.toLong()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 10.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isSelected) TartarusSelectedBg else TartarusCardBg)
+            .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = gold,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .clickable { onSelect(server.id) }
+            .padding(horizontal = 14.dp, vertical = 11.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = TartarusFreeGate.countryFlagEmoji(server.countryCode)
+                    .ifEmpty { "🌍" },
+                fontSize = 24.sp,
+                modifier = Modifier.padding(end = 10.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "★ " + stringResource(
+                        R.string.tartarus_freegate_node_label
+                    ),
+                    color = TartarusInk,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = listOfNotNull(
+                        server.name.takeIf {
+                            it.isNotBlank() && it != "Tartarus Node"
+                        },
+                        server.country.takeIf { it.isNotBlank() },
+                        "SoftEther TCP",
+                        healthScore?.let {
+                            stringResource(
+                                R.string.tartarus_freegate_health, it
+                            )
+                        },
+                    ).joinToString(" • "),
+                    color = TartarusMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Text(
+                    text = stringResource(
+                        R.string.tartarus_freegate_node_hint
+                    ),
+                    color = TartarusMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+            }
+            Text(
+                text = if (isFavorite) "★" else "☆",
+                color = if (isFavorite) TartarusOrange else TartarusMuted,
+                fontSize = 18.sp,
+                modifier = Modifier
+                    .clickable { onToggleFavorite(server.id) }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            )
+            pingMs?.let { ms ->
+                Text(
+                    text = stringResource(
+                        R.string.server_test_delay_value, ms
+                    ),
+                    color = if (ms > 230 || ms < 0) {
+                        TartarusAlert
+                    } else TartarusGreen,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+            }
+            if (isSelected) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_fab_check),
+                    contentDescription = null,
+                    tint = TartarusOrange,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .padding(5.dp)
+                )
+            }
+        }
+    }
+}
+
 /**
  * A free VPN Gate server row: flag, name, country • OpenVPN transport,
  * then the score in orange with the ping on the right. The ping is the
@@ -3921,10 +4100,14 @@ private fun TartarusFreeServerRow(
     val scoreText = server.score?.let {
         stringResource(R.string.tartarus_freegate_score, it)
     }.orEmpty()
-    val transport = listOfNotNull(
-        "OpenVPN",
-        server.proto?.takeIf { it.isNotBlank() }
-    ).joinToString(" ")
+    val transport = if (TartarusFreeGate.isTartarusNode(server)) {
+        "SoftEther TCP"
+    } else {
+        listOfNotNull(
+            "OpenVPN",
+            server.proto?.takeIf { it.isNotBlank() }
+        ).joinToString(" ")
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()

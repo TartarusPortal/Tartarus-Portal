@@ -104,7 +104,10 @@ object TartarusFreeGate {
         // drop duplicates here as well, keeping the first (highest-score)
         // entry. This makes the tab immune to duplicate ids from any
         // source.
+        // The Tartarus node is pinned separately (see pinnedNode);
+        // never bury or duplicate it inside its country group.
         val deduped = servers.distinctBy { it.id }
+            .filterNot { isTartarusNode(it) }
         val filtered = deduped.filter { server ->
             (region == null || regionOfCountry(server.countryCode) == region) &&
                 matchesQuery(server, q)
@@ -149,6 +152,44 @@ object TartarusFreeGate {
     fun isJapanPublicVpn(server: TartarusPanelSync.FreeServer): Boolean =
         server.countryCode.trim().uppercase() == "JP" &&
             server.name.trim().lowercase().startsWith("public-vpn-")
+
+    /**
+     * The Tartarus-owned SoftEther node row (phase 4), injected by
+     * [TartarusPanelSync.cachedFreeServers] only when the panel
+     * marks it usable for this user. It is pinned in Manual, gets
+     * its own labelled card in Auto, and its panel priority is
+     * honoured in Auto ordering (lower = tried earlier; the
+     * panel default 10 means first, matching MainActivity).
+     */
+    fun isTartarusNode(server: TartarusPanelSync.FreeServer): Boolean =
+        server.kind == "tartarus_node" ||
+            server.id == TartarusPanelSync.TARTARUS_NODE_ID
+
+    /** Auto tier: node first when priority <= 10, else with feed. */
+    private fun nodeTier(server: TartarusPanelSync.FreeServer): Int =
+        if (isTartarusNode(server) && (server.priority ?: 10) <= 10) 0 else 1
+
+    /**
+     * The pinned Manual node row, or null when there is no usable
+     * node or the current search/region/favorites filter excludes
+     * it. [groupFreeServers] never contains the node, so Manual
+     * renders this card once, at the very top, with no duplicate
+     * buried in its country group. Pure.
+     */
+    fun pinnedNode(
+        servers: List<TartarusPanelSync.FreeServer>,
+        query: String = "",
+        region: FreeGateRegion? = null,
+        favoritesOnly: Boolean = false,
+        memory: FreeGateMemory = FreeGateMemory(),
+    ): TartarusPanelSync.FreeServer? =
+        servers.distinctBy { it.id }.firstOrNull { server ->
+            isTartarusNode(server) &&
+                (region == null ||
+                    regionOfCountry(server.countryCode) == region) &&
+                (!favoritesOnly || server.id in memory.favorites) &&
+                matchesQuery(server, query)
+        }
 
     private fun available(
         servers: List<TartarusPanelSync.FreeServer>,
@@ -205,9 +246,10 @@ object TartarusFreeGate {
         return available(servers, devicePing)
             .filter { code == null || it.countryCode.trim().uppercase() == code }
             .sortedWith(
-                compareBy<TartarusPanelSync.FreeServer> {
-                    if (code == "JP" && isJapanPublicVpn(it)) 0 else 1
-                }
+                compareBy<TartarusPanelSync.FreeServer> { nodeTier(it) }
+                    .thenBy {
+                        if (code == "JP" && isJapanPublicVpn(it)) 0 else 1
+                    }
                     .thenByDescending { it.speedMbps ?: 0.0 }
                     .thenByDescending { it.score ?: 0 }
                     .thenBy { it.name.lowercase() },
@@ -331,6 +373,8 @@ object TartarusFreeGate {
         val recency: Int,
         val port: Int,
         val penalty: Int,
+        /** Tartarus node panel-priority bonus (0 for feed rows). */
+        val priority: Int = 0,
     )
 
     /**
@@ -382,7 +426,15 @@ object TartarusFreeGate {
             now - history.lastSuccessAt < 7 * 24 * 3_600_000L -> 4
             else -> 1
         }
-        val port = if ((server.port ?: 443) in preferredPorts) 5 else 0
+        // The node's own port (e.g. 8443) is panel-chosen, not a
+        // volunteer oddity: it always earns the port points.
+        val port = if (isTartarusNode(server) ||
+            (server.port ?: 443) in preferredPorts) 5 else 0
+        // Own-node bonus when panel priority puts it first
+        // (<= 10, the default): it must not score like an unknown
+        // volunteer row with no reported speed/score. A priority
+        // above 10 ranks it with the feed, bonus included.
+        val priorityBonus = if (nodeTier(server) == 0) 25 else 0
         var penalty = 0
         if (history != null) {
             penalty += minOf(24, history.consecutiveFailures * 8)
@@ -391,9 +443,12 @@ object TartarusFreeGate {
                 history.lastSuccessAt < history.lastFailureAt
             ) penalty += 12
         }
-        val total = (speed + panel + ping + reliability + recency + port - penalty)
-            .coerceIn(0, 100)
-        return ScoreBreakdown(total, speed, panel, ping, reliability, recency, port, penalty)
+        val total = (speed + panel + ping + reliability + recency + port +
+            priorityBonus - penalty).coerceIn(0, 100)
+        return ScoreBreakdown(
+            total, speed, panel, ping, reliability, recency, port,
+            penalty, priorityBonus,
+        )
     }
 
     private fun pingPoints(ms: Long, max: Int): Int = when {
@@ -438,7 +493,9 @@ object TartarusFreeGate {
                 preferredPorts, now).total +
                 if (s.id in memory.favorites) 4 else 0
         val passing = if (minHealthScore > 0) {
-            pool.filter { score(it) >= minHealthScore }
+            // The pinned node is never dropped by the health floor:
+            // the panel already decided it is usable for this user.
+            pool.filter { isTartarusNode(it) || score(it) >= minHealthScore }
         } else pool
         val usable = passing.ifEmpty { pool }
         val byProfile = when (profile) {
@@ -461,9 +518,11 @@ object TartarusFreeGate {
                 }.thenByDescending { score(it) }
         }
         return usable.sortedWith(
-            compareBy<TartarusPanelSync.FreeServer> {
-                if (code == "JP" && isJapanPublicVpn(it)) 0 else 1
-            }.then(byProfile).thenBy { it.name.lowercase() },
+            compareBy<TartarusPanelSync.FreeServer> { nodeTier(it) }
+                .thenBy {
+                    if (code == "JP" && isJapanPublicVpn(it)) 0 else 1
+                }
+                .then(byProfile).thenBy { it.name.lowercase() },
         )
     }
 
@@ -474,6 +533,8 @@ object TartarusFreeGate {
         return listOfNotNull(
             server.name, server.country, server.countryCode,
             server.host, server.ddns, server.proto,
+            server.kind, server.source,
+            if (isTartarusNode(server)) "tartarus portal server softether" else null,
             (server.port ?: 443).toString(),
         ).any { it.lowercase().contains(q) }
     }
@@ -496,11 +557,14 @@ object TartarusFreeGate {
         preferredPorts: List<Int> = listOf(443),
         now: Long = System.currentTimeMillis(),
     ): List<FreeGateCountryGroup> {
-        val filtered = servers.distinctBy { it.id }.filter { server ->
-            (region == null || regionOfCountry(server.countryCode) == region) &&
-                (!favoritesOnly || server.id in memory.favorites) &&
-                matchesQuery(server, query)
-        }
+        // Node excluded here: Manual pins it on top (pinnedNode).
+        val filtered = servers.distinctBy { it.id }
+            .filterNot { isTartarusNode(it) }
+            .filter { server ->
+                (region == null || regionOfCountry(server.countryCode) == region) &&
+                    (!favoritesOnly || server.id in memory.favorites) &&
+                    matchesQuery(server, query)
+            }
         fun score(s: TartarusPanelSync.FreeServer): Int =
             healthScore(s, devicePing[s.id], memory.history[s.id], preferredPorts, now).total
         val recentRank = memory.recent.withIndex().associate { (i, id) -> id to i }

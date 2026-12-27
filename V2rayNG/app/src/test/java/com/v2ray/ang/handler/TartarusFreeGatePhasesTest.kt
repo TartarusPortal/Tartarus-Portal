@@ -282,6 +282,78 @@ class TartarusFreeGatePhasesTest {
         )
     }
 
+    private fun node(priority: Int? = 10) = TartarusPanelSync.FreeServer(
+        id = TartarusPanelSync.TARTARUS_NODE_ID,
+        host = "203.0.113.20",
+        port = 8443,
+        name = "Tartarus Node",
+        country = "United States",
+        countryCode = "US",
+        ping = null,
+        score = null,
+        speedMbps = null,
+        proto = "tcp",
+        kind = "tartarus_node",
+        source = "tartarus",
+        priority = priority,
+    )
+
+    @Test
+    fun tartarusNodePinnedManualAndFirstInAuto() {
+        val servers = listOf(
+            server("us-1", countryCode = "US", speedMbps = 900.0,
+                score = 900_000, name = "fast-us"),
+            server("jp-1", speedMbps = 800.0, name = "public-vpn-1"),
+            node(),
+        )
+        // Manual: node pinned separately, never inside a group.
+        val pinned = TartarusFreeGate.pinnedNode(servers)
+        assertEquals(TartarusPanelSync.TARTARUS_NODE_ID, pinned?.id)
+        val groups = TartarusFreeGate.groupFreeServers(
+            servers, "", null, ManualSort.RECOMMENDED,
+            FreeGateMemory(), emptyMap(), now = now,
+        )
+        assertTrue(groups.flatMap { it.servers }
+            .none { TartarusFreeGate.isTartarusNode(it) })
+        // Search finds it by clear label words; region/favorites
+        // filters still apply to the pinned card.
+        assertEquals(pinned?.id,
+            TartarusFreeGate.pinnedNode(servers, "tartarus")?.id)
+        assertEquals(pinned?.id,
+            TartarusFreeGate.pinnedNode(servers, "softether")?.id)
+        assertNull(TartarusFreeGate.pinnedNode(
+            servers, "", FreeGateRegion.EUROPE))
+        assertNull(TartarusFreeGate.pinnedNode(
+            servers, "", null, favoritesOnly = true))
+        // Auto: panel priority 10 tries the node first in every
+        // profile, even against faster/proven feed servers, and
+        // the health floor never drops it.
+        for (profile in AutoProfile.entries) {
+            val first = TartarusFreeGate.autoCandidates(
+                servers, null, emptyMap(), profile,
+                FreeGateMemory(), null, minHealthScore = 100, now = now,
+            ).first()
+            assertEquals(TartarusPanelSync.TARTARUS_NODE_ID, first.id,
+                "node first for $profile")
+        }
+        // A picked non-US country stays inside that country.
+        val japan = TartarusFreeGate.autoCandidates(
+            servers, "JP", emptyMap(), AutoProfile.STABLE,
+            FreeGateMemory(), null, now = now,
+        )
+        assertTrue(japan.none { TartarusFreeGate.isTartarusNode(it) })
+        // Priority above 10 ranks it with the feed instead.
+        val demoted = TartarusFreeGate.autoCandidates(
+            listOf(servers[0], node(priority = 50)), null, emptyMap(),
+            AutoProfile.FAST, FreeGateMemory(), null, now = now,
+        )
+        assertEquals("us-1", demoted.first().id)
+        // Health score carries the own-node bonus, not volunteer-low.
+        val nodeScore = TartarusFreeGate.healthScore(node(), now = now)
+        assertEquals(25, nodeScore.priority)
+        assertTrue(nodeScore.total >= 50, "node score: $nodeScore")
+    }
+
     @Test
     fun memoryJsonRoundTripAndStatsBodyPrivacy() {
         val memory = FreeGateMemory(

@@ -54,6 +54,8 @@
     <string name="tartarus_freegate_sort_recent">اخیر</string>
     <string name="tartarus_freegate_favorites">علاقه‌مندی‌ها</string>
     <string name="tartarus_freegate_health">سلامت %1$d</string>
+    <string name="tartarus_freegate_node_label">سرور Tartarus Portal</string>
+    <string name="tartarus_freegate_node_hint">سرور SoftEther خودمان • در Auto اول امتحان می‌شود</string>
     <string name="tartarus_freegate_favorite_toggle">علاقه‌مندی</string>
     <string name="tartarus_share_server">Share server</string>
     <string name="tartarus_based_on">Based On PattNG By Patterniha</string>
