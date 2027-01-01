@@ -3,6 +3,7 @@ package com.v2ray.ang.handler
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.dto.UrlContentRequest
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.util.HttpUtil
@@ -283,9 +284,7 @@ object TartarusPanelSync {
      */
     fun refreshFromPanel(): PanelSyncResult? {
         return try {
-            val body = HttpUtil.getUrlContent(
-                UrlContentRequest(url = panelConfigUrl(storedLicenseCode(), deviceId()), timeout = 15000),
-            ) ?: return null
+            val body = panelGet(panelConfigUrl(storedLicenseCode(), deviceId())) ?: return null
             val config = JsonUtil.fromJsonSafe(body, PanelConfig::class.java) ?: return null
 
             ensureTartarusGroups()
@@ -403,6 +402,45 @@ object TartarusPanelSync {
             if (name.isNotEmpty() && category.isNotEmpty()) out[name] = category
         }
         return out
+    }
+
+    /**
+     * HTTP ports to try for a panel GET, in order. 0 means direct.
+     *
+     * Android excludes this app from its own VPN tunnel, so a plain
+     * direct request still leaves through the phone's local network.
+     * During an internet shutdown that direct path fails even though
+     * the connected Xray server works. When Xray is running, therefore
+     * try its loopback HTTP proxy first; otherwise keep the normal
+     * direct-first behaviour and use the proxy only as a fallback.
+     * Pure; internal for unit tests.
+     */
+    internal fun panelHttpPorts(coreRunning: Boolean, httpPort: Int): List<Int> {
+        if (httpPort <= 0) return listOf(0)
+        return if (coreRunning) listOf(httpPort, 0) else listOf(0, httpPort)
+    }
+
+    /**
+     * GETs a panel URL direct and/or through the app's own local proxy,
+     * in [panelHttpPorts] order. This is what lets Refresh work while
+     * connected to a Tartarus server when the local network cannot
+     * reach tartarus.cv directly.
+     */
+    private fun panelGet(url: String): String? {
+        val ports = panelHttpPorts(CoreServiceManager.isRunning(), SettingsManager.getHttpPort())
+        for (port in ports) {
+            val body = HttpUtil.getUrlContent(
+                UrlContentRequest(
+                    url = url,
+                    timeout = 15000,
+                    httpPort = port,
+                    proxyUsername = if (port == 0) null else SettingsManager.getSocksUsername(),
+                    proxyPassword = if (port == 0) null else SettingsManager.getSocksPassword(),
+                ),
+            )
+            if (!body.isNullOrBlank()) return body
+        }
+        return null
     }
 
     /** The free servers cached on device (from the last successful fetch). */
@@ -639,12 +677,7 @@ object TartarusPanelSync {
      */
     fun fetchOvpnBase64(serverId: String): String? {
         return try {
-            val body = HttpUtil.getUrlContent(
-                UrlContentRequest(
-                    url = "$PANEL_OVPN_URL?id=${encode(serverId)}",
-                    timeout = 15000,
-                ),
-            ) ?: return null
+            val body = panelGet("$PANEL_OVPN_URL?id=${encode(serverId)}") ?: return null
             parseOvpnResponse(body)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "TartarusPanelSync: .ovpn fetch failed for $serverId", e)

@@ -538,9 +538,11 @@ jobs:
           TAG="v$VERSION"
           echo "Publishing $APK as release $TAG"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "Tartarus Portal $TAG" --notes-file RELEASE_NOTES.md --prerelease=false --draft=false
+            # Keep an existing Draft as Draft: Matin tests the exact APK
+            # first, then the same release is promoted without rebuilding.
+            gh release edit "$TAG" --title "Tartarus Portal $TAG" --notes-file RELEASE_NOTES.md --prerelease=false
           else
-            gh release create "$TAG" --title "Tartarus Portal $TAG" --notes-file RELEASE_NOTES.md
+            gh release create "$TAG" --draft --title "Tartarus Portal $TAG" --notes-file RELEASE_NOTES.md
           fi
         fi
         gh release upload "$TAG" "$APK" --clobber
