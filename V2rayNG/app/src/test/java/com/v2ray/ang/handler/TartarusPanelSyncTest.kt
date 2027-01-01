@@ -402,6 +402,13 @@ class TartarusPanelSyncTest {
     }
 
     @Test
+    fun panelRefreshUsesOwnProxyFirstWhileConnected() {
+        assertEquals(listOf(10808, 0), TartarusPanelSync.panelHttpPorts(true, 10808))
+        assertEquals(listOf(0, 10808), TartarusPanelSync.panelHttpPorts(false, 10808))
+        assertEquals(listOf(0), TartarusPanelSync.panelHttpPorts(true, 0))
+    }
+
+    @Test
     fun parseLicenseStatusReadsPanelBlock() {
         val valid = TartarusPanelSync.parseLicenseStatus(
             """{"valid":true,"label":"Tester","expiresAt":1893456000000}"""

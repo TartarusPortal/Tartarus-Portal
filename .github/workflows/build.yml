@@ -511,9 +511,13 @@ jobs:
         APK=$(ls V2rayNG/app/build/outputs/apk/*/release/*arm64-v8a*.apk | head -1)
         if [ "${{ github.ref_name }}" = "foxy-test" ] || [ "${{ github.ref_name }}" = "freegate-phases-test" ]; then
           # TEST build: DRAFT release only, never public Releases.
-          TAG="v$VERSION-${{ github.ref_name }}"
+          TAG="v$VERSION"
           echo "Publishing $APK as DRAFT release $TAG"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --target "${{ github.sha }}" --title "Tartarus Portal $TAG (TEST)" --notes "Test build from ${{ github.ref_name }} (arm64-v8a). Not a public release."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Tartarus Portal $TAG" --notes-file RELEASE_NOTES.md --prerelease=false
+          else
+            gh release create "$TAG" --draft --target "${{ github.sha }}" --title "Tartarus Portal $TAG" --notes-file RELEASE_NOTES.md
+          fi
         else
           TAG="v$VERSION"
           echo "Publishing $APK as release $TAG"
